@@ -909,6 +909,35 @@ h1 em, h2 em { color: #31566a; font-weight: 400; }
 .qr-modal-img { display: block; width: 100%; max-height: 68vh; object-fit: contain; border: 1px solid var(--border); background: #007dfe; }
 .qr-modal-foot { display: flex; justify-content: center; margin-top: 14px; }
 
+/* Order Completion Celebration Animation */
+.order-confirmation { border-radius: 14px; }
+.order-confirmation.is-animated { animation: conf-card-pop .5s cubic-bezier(.18,.89,.32,1.15) both; }
+.conf-check-wrap { position: relative; display: grid; width: 44px; height: 44px; place-items: center; flex-shrink: 0; }
+.conf-check-svg { width: 44px; height: 44px; border-radius: 50%; background: #edf7f1; }
+.conf-check-circle { stroke: #166534; stroke-width: 2.5; stroke-dasharray: 152; stroke-dashoffset: 152; animation: conf-stroke .55s cubic-bezier(.65,0,.45,1) .08s forwards; }
+.conf-check-tick { stroke: #166534; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 42; stroke-dashoffset: 42; animation: conf-stroke .35s cubic-bezier(.65,0,.45,1) .48s forwards; }
+
+.conf-confetti { position: absolute; width: 7px; height: 7px; border-radius: 50%; opacity: 0; pointer-events: none; }
+.conf-confetti.c1 { background: #31566a; animation: conf-burst-1 .75s ease-out .25s forwards; }
+.conf-confetti.c2 { background: #d99b52; animation: conf-burst-2 .75s ease-out .28s forwards; }
+.conf-confetti.c3 { background: #166534; animation: conf-burst-3 .75s ease-out .26s forwards; }
+.conf-confetti.c4 { background: #c9d4dc; animation: conf-burst-4 .75s ease-out .3s forwards; }
+.conf-confetti.c5 { background: #d99b52; animation: conf-burst-5 .75s ease-out .27s forwards; }
+.conf-confetti.c6 { background: #31566a; animation: conf-burst-6 .75s ease-out .31s forwards; }
+.conf-confetti.c7 { background: #166534; animation: conf-burst-7 .75s ease-out .29s forwards; }
+.conf-confetti.c8 { background: #c9d4dc; animation: conf-burst-8 .75s ease-out .32s forwards; }
+
+@keyframes conf-card-pop { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes conf-stroke { to { stroke-dashoffset: 0; } }
+@keyframes conf-burst-1 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(-28px, -28px) scale(1); } }
+@keyframes conf-burst-2 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(28px, -26px) scale(1); } }
+@keyframes conf-burst-3 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(-34px, 4px) scale(1); } }
+@keyframes conf-burst-4 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(34px, 6px) scale(1); } }
+@keyframes conf-burst-5 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(-22px, 28px) scale(1); } }
+@keyframes conf-burst-6 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(24px, 26px) scale(1); } }
+@keyframes conf-burst-7 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(0, -34px) scale(1); } }
+@keyframes conf-burst-8 { 0% { opacity: 1; transform: translate(0, 0) scale(.5); } 100% { opacity: 0; transform: translate(2px, 34px) scale(1); } }
+
 @media (max-width: 1050px) {
   .sb-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sb-split.is-open { grid-template-columns: 1fr; }

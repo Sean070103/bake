@@ -1,10 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   Check,
-  CheckCircle2,
   Copy,
   Download,
   ImagePlus,
@@ -88,6 +87,12 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [qrModalOpen, setQrModalOpen] = useState(false)
+  const confirmationRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!confirmedOrder) return
+    confirmationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [confirmedOrder])
 
   useEffect(() => {
     if (!presetRequest) return
@@ -436,12 +441,31 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
       </div>
 
       {confirmedOrder && (
-        <div className="order-confirmation" role="status" aria-live="polite">
+        <div
+          key={confirmedOrder.id}
+          ref={confirmationRef}
+          className="order-confirmation is-animated"
+          role="status"
+          aria-live="polite"
+        >
           <div className="order-confirmation-head">
             <div className="order-confirmation-title">
-              <CheckCircle2 aria-hidden="true" />
+              <div className="conf-check-wrap" aria-hidden="true">
+                <span className="conf-confetti c1" />
+                <span className="conf-confetti c2" />
+                <span className="conf-confetti c3" />
+                <span className="conf-confetti c4" />
+                <span className="conf-confetti c5" />
+                <span className="conf-confetti c6" />
+                <span className="conf-confetti c7" />
+                <span className="conf-confetti c8" />
+                <svg className="conf-check-svg" viewBox="0 0 52 52">
+                  <circle className="conf-check-circle" cx="26" cy="26" r="24" fill="none" />
+                  <path className="conf-check-tick" fill="none" d="M15 27l7 7 15-15" />
+                </svg>
+              </div>
               <div>
-                <p className="builder-eyebrow">Order received · Save your Order ID</p>
+                <p className="builder-eyebrow">Order confirmed · Freshly queued</p>
                 <h4>
                   Thank you, {confirmedOrder.customerName}! Order #{confirmedOrder.id}
                 </h4>

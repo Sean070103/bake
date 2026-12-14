@@ -197,13 +197,14 @@ type SupabaseOrderRow = {
   paid_at: string | null
   order_status: OrderStatus
   order_boxes?: Array<{
-    box_label: string
+    id?: string
+    box_label?: string
     size: BoxSize
     bundle_name: OrderBox['bundleName']
     bundle_price: number
     menu_total: number
     cookies: OrderBoxCookie[]
-    sort_order: number
+    sort_order?: number
   }>
   payment_events?: Array<{
     id: string
@@ -217,11 +218,21 @@ type SupabaseOrderRow = {
   }>
 }
 
+function boxIndexValue(label?: string): number {
+  const match = /(\d+)$/.exec(label ?? '')
+  return match ? Number(match[1]) : 0
+}
+
 function mapSupabaseRowToOrder(row: SupabaseOrderRow): Order {
   const boxes = [...(row.order_boxes ?? [])]
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map((b) => ({
-      id: b.box_label,
+    .sort((a, b) => {
+      if (typeof a.sort_order === 'number' && typeof b.sort_order === 'number') {
+        return a.sort_order - b.sort_order
+      }
+      return boxIndexValue(a.box_label) - boxIndexValue(b.box_label)
+    })
+    .map((b, idx) => ({
+      id: b.box_label || b.id || `BOX-${idx + 1}`,
       size: b.size,
       bundleName: b.bundle_name,
       bundlePrice: b.bundle_price,
@@ -388,8 +399,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
     const orderId = (insertedOrder as SupabaseOrderRow).id
 
-    const { error: boxError } = await supabase.from('order_boxes').insert(
-      boxes.map((b, idx) => ({
+    let { error: boxError } = await supabase.from('order_boxes').insert(
+      boxes.map((b) => ({
         order_id: orderId,
         box_label: b.id,
         size: b.size,
@@ -397,9 +408,22 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         bundle_price: b.bundlePrice,
         menu_total: b.menuTotal,
         cookies: b.cookies,
-        sort_order: idx,
       })),
     )
+
+    if (boxError && boxError.message.includes('box_label')) {
+      const retry = await supabase.from('order_boxes').insert(
+        boxes.map((b) => ({
+          order_id: orderId,
+          size: b.size,
+          bundle_name: b.bundleName,
+          bundle_price: b.bundlePrice,
+          menu_total: b.menuTotal,
+          cookies: b.cookies,
+        })),
+      )
+      boxError = retry.error
+    }
 
     if (boxError) {
       await supabase.from('orders').delete().eq('id', orderId)

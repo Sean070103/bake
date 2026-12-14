@@ -5,6 +5,10 @@ alter table public.orders
   add column if not exists distance_km numeric,
   add column if not exists payment_receipt_url text not null default '';
 
+alter table public.order_boxes
+  add column if not exists box_label text not null default 'BOX-1',
+  add column if not exists sort_order integer not null default 0;
+
 -- Normalize any legacy payment methods before enforcing GCash/Cash constraint
 update public.orders
 set payment_method = 'gcash'
@@ -32,3 +36,6 @@ create policy "Public read receipts"
   on storage.objects for select
   to public
   using (bucket_id = 'receipts');
+
+-- Refresh PostgREST schema cache
+notify pgrst, 'reload schema';
