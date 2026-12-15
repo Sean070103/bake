@@ -2,37 +2,46 @@ import { NextResponse } from 'next/server'
 import {
   ADMIN_SESSION_COOKIE,
   isAdminAuthorized,
-  isAdminPasscodeEnabled,
+  isAdminCredentialsConfigured,
   signAdminToken,
-  verifyPasscodeInput,
+  verifyAdminCredentials,
 } from '@/lib/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  const configured = isAdminCredentialsConfigured()
   const authorized = await isAdminAuthorized()
   return NextResponse.json({
     authorized,
-    passcodeEnabled: isAdminPasscodeEnabled(),
+    configured,
   })
 }
 
 export async function POST(request: Request) {
-  if (!isAdminPasscodeEnabled()) {
-    return NextResponse.json({ authorized: true, passcodeEnabled: false })
+  const body = (await request.json().catch(() => ({}))) as {
+    username?: string
+    password?: string
+    passcode?: string
   }
 
-  const body = (await request.json().catch(() => ({}))) as { passcode?: string }
-  if (!body.passcode || !verifyPasscodeInput(body.passcode)) {
-    return NextResponse.json({ error: 'Incorrect admin passcode.' }, { status: 401 })
+  const username = (body.username ?? 'admin').trim()
+  const password = (body.password ?? body.passcode ?? '').trim()
+
+  const result = await verifyAdminCredentials(username, password)
+  if (!result.ok || !result.subject) {
+    return NextResponse.json(
+      { error: result.reason ?? 'Invalid admin credentials.' },
+      { status: 401 },
+    )
   }
 
   const isHttps =
     request.headers.get('x-forwarded-proto') === 'https' ||
     new URL(request.url).protocol === 'https:'
 
-  const response = NextResponse.json({ authorized: true, passcodeEnabled: true })
-  response.cookies.set(ADMIN_SESSION_COOKIE, signAdminToken(), {
+  const response = NextResponse.json({ authorized: true, configured: true })
+  response.cookies.set(ADMIN_SESSION_COOKIE, signAdminToken(result.subject), {
     httpOnly: true,
     sameSite: 'lax',
     secure: isHttps,

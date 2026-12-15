@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { isAdminAuthorized } from '@/lib/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +20,9 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ filename: string }> },
 ) {
+  if (!(await isAdminAuthorized())) {
+    return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 })
+  }
   const { filename } = await context.params
   if (!SAFE_FILENAME_RE.test(filename)) {
     return NextResponse.json({ error: 'Invalid receipt filename.' }, { status: 400 })

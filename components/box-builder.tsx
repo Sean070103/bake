@@ -107,6 +107,7 @@ export function BoxBuilder({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('gcash')
   const [paymentReference, setPaymentReference] = useState('')
   const [paymentReceiptUrl, setPaymentReceiptUrl] = useState('')
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState('')
   const [receiptFileName, setReceiptFileName] = useState('')
   const [uploadingReceipt, setUploadingReceipt] = useState(false)
   const [notes, setNotes] = useState('')
@@ -373,6 +374,8 @@ export function BoxBuilder({
       if (!response.ok) {
         throw new Error(data.error || 'Could not upload receipt.')
       }
+      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl)
+      setReceiptPreviewUrl(URL.createObjectURL(file))
       setPaymentReceiptUrl(data.url as string)
       setReceiptFileName(file.name)
     } catch (err) {
@@ -384,6 +387,8 @@ export function BoxBuilder({
   }
 
   function clearReceipt() {
+    if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl)
+    setReceiptPreviewUrl('')
     setPaymentReceiptUrl('')
     setReceiptFileName('')
   }
@@ -453,6 +458,8 @@ export function BoxBuilder({
       setDeliveryAddress('')
       setPinnedLocation(null)
       setPaymentReference('')
+      if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl)
+      setReceiptPreviewUrl('')
       setPaymentReceiptUrl('')
       setReceiptFileName('')
       setNotes('')
@@ -1319,7 +1326,10 @@ export function BoxBuilder({
                       </span>
                       {paymentReceiptUrl ? (
                         <div className="receipt-uploaded-preview">
-                          <img src={paymentReceiptUrl} alt="Uploaded GCash payment receipt" />
+                          <img
+                            src={receiptPreviewUrl || paymentReceiptUrl}
+                            alt="Uploaded GCash payment receipt"
+                          />
                           <div className="receipt-uploaded-meta">
                             <strong>Receipt attached</strong>
                             <small>{receiptFileName || 'GCash receipt image'}</small>

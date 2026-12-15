@@ -12,6 +12,7 @@ import {
   CreditCard,
   Download,
   Eye,
+  EyeOff,
   Lock,
   LogOut,
   Minus,
@@ -69,9 +70,12 @@ export function AdminDashboard() {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [authRequired, setAuthRequired] = useState(false)
-  const [passcodeEnabled, setPasscodeEnabled] = useState(false)
-  const [passcodeInput, setPasscodeInput] = useState('')
+  const [authChecked, setAuthChecked] = useState(false)
+  const [authRequired, setAuthRequired] = useState(true)
+  const [credentialsConfigured, setCredentialsConfigured] = useState(true)
+  const [loginUsername, setLoginUsername] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [passcodeError, setPasscodeError] = useState<string | null>(null)
   const [unlocking, setUnlocking] = useState(false)
 
@@ -120,15 +124,18 @@ export function AdminDashboard() {
       if (sessionRes.ok) {
         const s = (await sessionRes.json()) as {
           authorized?: boolean
-          passcodeEnabled?: boolean
+          configured?: boolean
         }
-        setPasscodeEnabled(Boolean(s.passcodeEnabled))
+        setCredentialsConfigured(s.configured !== false)
         if (!s.authorized) {
           setAuthRequired(true)
           setOrders([])
           setMetrics(null)
           return
         }
+      } else {
+        setAuthRequired(true)
+        return
       }
 
       const response = await fetch('/api/orders', { cache: 'no-store' })
@@ -148,6 +155,7 @@ export function AdminDashboard() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to fetch orders')
     } finally {
+      setAuthChecked(true)
       setLoading(false)
     }
   }, [])
@@ -160,13 +168,16 @@ export function AdminDashboard() {
       const res = await fetch('/api/admin/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: passcodeInput }),
+        body: JSON.stringify({
+          username: loginUsername.trim(),
+          password: loginPassword,
+        }),
       })
       const data = (await res.json()) as { error?: string }
       if (!res.ok) {
-        throw new Error(data.error || 'Incorrect passcode.')
+        throw new Error(data.error || 'Invalid username or password.')
       }
-      setPasscodeInput('')
+      setLoginPassword('')
       setAuthRequired(false)
       await loadOrders()
     } catch (err) {
@@ -181,6 +192,8 @@ export function AdminDashboard() {
     setAuthRequired(true)
     setOrders([])
     setMetrics(null)
+    setSelectedOrderId(null)
+    setReceiptModalOrderId(null)
   }
 
   useEffect(() => {
@@ -439,49 +452,123 @@ export function AdminDashboard() {
     [orders],
   )
 
-  if (authRequired) {
+  if (!authChecked) {
     return (
       <div className="sb-admin sb-admin-auth-wrap">
         <div className="sb-card sb-admin-auth-card">
           <div className="sb-admin-auth-icon">
             <Lock aria-hidden="true" />
           </div>
-          <span className="sb-eyebrow">Soft Bakes Kitchen · Restricted</span>
-          <h2>Admin Sign In</h2>
-          <p className="sb-sub">
-            Enter your admin passcode to view customer orders, locations, and GCash receipts.
-          </p>
-          {passcodeError && (
-            <p className="sb-alert" role="alert">
-              {passcodeError}
+          <span className="sb-eyebrow">Soft Bakes Kitchen · Confidential</span>
+          <h2>Verifying Session...</h2>
+          <p className="sb-sub">Securing customer orders and payment records.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (authRequired) {
+    return (
+      <div className="sb-admin sb-admin-auth-wrap">
+        <div className="sb-auth-shell">
+          <aside className="sb-auth-aside">
+            <div>
+              <div className="sb-auth-brand-badge">
+                <span>Soft Bakes</span>
+                <small>BY SIESTINE</small>
+              </div>
+              <h1>
+                Welcome back<br />to the <em>kitchen.</em>
+              </h1>
+            </div>
+
+            <div className="sb-auth-aside-photo">
+              <img src="/bakes/The Classic Crumble.jpg" alt="Soft Bakes cookie tray" />
+              <span>SMALL-BATCH PORTAL · SAN PABLO CITY</span>
+            </div>
+          </aside>
+
+          <section className="sb-auth-main" aria-label="Admin sign in">
+            <div className="sb-auth-lock-row">
+              <span className="sb-admin-auth-icon">
+                <Lock aria-hidden="true" />
+              </span>
+              <span className="sb-eyebrow">Confidential · Admin Access</span>
+            </div>
+
+            <h2>Admin Sign In</h2>
+            <p className="sb-sub">
+              Enter your kitchen credentials to unlock order records and payment receipts.
             </p>
-          )}
-          <form className="sb-form" onSubmit={handleUnlockAdmin}>
-            <label className="sb-field-full">
-              <span>Admin Passcode</span>
-              <input
-                type="password"
-                required
-                autoFocus
-                placeholder="Enter passcode"
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-              />
-            </label>
-            <div className="sb-inspector-actions">
+
+            {!credentialsConfigured && (
+              <div className="sb-setup-hint" role="note">
+                <strong>Setup required:</strong> Add <code>ADMIN_USERNAME</code> and{' '}
+                <code>ADMIN_PASSWORD</code> to your <code>.env.local</code> or Vercel Environment
+                Variables to activate login credentials.
+              </div>
+            )}
+
+            {passcodeError && (
+              <p className="sb-alert" role="alert">
+                {passcodeError}
+              </p>
+            )}
+
+            <form className="sb-form sb-auth-form" onSubmit={handleUnlockAdmin}>
+              <label className="sb-field-full">
+                <span>Admin Email / ID</span>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  autoComplete="username"
+                  placeholder="Enter admin email or ID"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                />
+              </label>
+
+              <label className="sb-field-full">
+                <span>Password</span>
+                <div className="sb-password-wrap">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    placeholder="Enter admin password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="sb-password-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                  </button>
+                </div>
+              </label>
+
               <button
                 type="submit"
-                className="sb-pill-btn is-primary"
-                disabled={unlocking || !passcodeInput.trim()}
+                className="sb-pill-btn is-primary sb-auth-submit"
+                disabled={unlocking || !loginUsername.trim() || !loginPassword.trim()}
               >
-                {unlocking ? 'Checking...' : 'Unlock dashboard'}
+                <Lock aria-hidden="true" />
+                <span>{unlocking ? 'Signing in...' : 'Sign in to dashboard'}</span>
+                <ArrowRight aria-hidden="true" />
               </button>
-              <Link href="/" className="sb-pill-btn">
+            </form>
+
+            <div className="sb-auth-footer">
+              <Link href="/" className="sb-auth-back-link">
                 <ArrowLeft aria-hidden="true" />
-                <span>Storefront</span>
+                <span>Back to Soft Bakes storefront</span>
               </Link>
             </div>
-          </form>
+          </section>
         </div>
       </div>
     )
@@ -504,16 +591,14 @@ export function AdminDashboard() {
               <ArrowLeft aria-hidden="true" />
               <span>Storefront</span>
             </Link>
-            {passcodeEnabled && (
-              <button
-                type="button"
-                className="sb-pill-btn"
-                onClick={() => void handleLockAdmin()}
-              >
-                <LogOut aria-hidden="true" />
-                <span>Lock</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="sb-pill-btn"
+              onClick={() => void handleLockAdmin()}
+            >
+              <LogOut aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
             <button
               type="button"
               className="sb-pill-btn"
