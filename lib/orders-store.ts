@@ -1,7 +1,9 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import {
+  BITE_TREATS,
   type BoxSize,
+  CHRISTMAS_TAG_PRICE,
   type DeliveryZoneId,
   type FulfillmentType,
   type Order,
@@ -12,10 +14,8 @@ import {
   type PaymentMethod,
   type PaymentStatus,
   PRODUCTS,
-  calculateDeliveryFeeForKm,
   evaluateBox,
-  getDeliveryZone,
-  getDeliveryZoneForKm,
+  findBiteTreat,
 } from '@/lib/bakery'
 import { getSupabaseAdminClient, isSupabaseConfigured } from '@/lib/supabase/server'
 
@@ -27,6 +27,9 @@ export type StorageBackend = 'supabase' | 'local-json'
 export type CreateBoxInput = {
   size: BoxSize
   selectedNames: string[]
+  kind?: 'cookie-box' | 'bite-tub'
+  biteId?: string
+  christmasTag?: boolean
 }
 
 export type CreateOrderInput = {
@@ -89,11 +92,36 @@ export function getStorageBackend(): StorageBackend {
 }
 
 function buildBoxFromInput(input: CreateBoxInput, index: number): OrderBox {
-  if (input.size !== 4 && input.size !== 6) {
-    throw new Error(`Invalid box size: ${input.size}. Must be 4 or 6.`)
+  if (input.kind === 'bite-tub' || input.biteId) {
+    const lookupKey = input.biteId || input.selectedNames?.[0] || BITE_TREATS[0].id
+    const bite = findBiteTreat(lookupKey)
+    if (!bite) {
+      throw new Error(`Item #${index + 1} references an unknown Snackable Bite Tub.`)
+    }
+    const hasTag = Boolean(input.christmasTag)
+    const tubPrice = bite.unitPrice + (hasTag ? CHRISTMAS_TAG_PRICE : 0)
+    return {
+      id: `BOX-${index + 1}`,
+      size: 1,
+      bundleName: 'Snackable Bite Tub',
+      bundlePrice: tubPrice,
+      menuTotal: tubPrice,
+      cookies: [
+        {
+          name: `${bite.name} (${bite.countLabel})${hasTag ? ' + Christmas Tag' : ''}`,
+          category: bite.id === 'shreks-bites' ? 'premium' : 'classic',
+          unitPrice: tubPrice,
+          quantity: 1,
+        },
+      ],
+    }
+  }
+
+  if (input.size !== 1 && input.size !== 4 && input.size !== 6) {
+    throw new Error(`Invalid box size: ${input.size}. Must be 1 (Solo), 4, or 6.`)
   }
   if (!Array.isArray(input.selectedNames) || input.selectedNames.length !== input.size) {
-    throw new Error(`Box #${index + 1} must contain exactly ${input.size} cookies.`)
+    throw new Error(`Box #${index + 1} must contain exactly ${input.size} cookie(s).`)
   }
 
   const evaluation = evaluateBox(input.size, input.selectedNames)
@@ -154,9 +182,15 @@ async function ensureLocalStoreFile(): Promise<Order[]> {
 
 async function writeLocalOrdersFile(orders: Order[]): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true })
-  const tempFile = `${ORDERS_FILE}.tmp`
-  await fs.writeFile(tempFile, JSON.stringify(orders, null, 2), 'utf8')
-  await fs.rename(tempFile, ORDERS_FILE)
+  const payload = JSON.stringify(orders, null, 2)
+  const tempFile = `${ORDERS_FILE}.${process.pid}.${Date.now()}.tmp`
+  await fs.writeFile(tempFile, payload, 'utf8')
+  try {
+    await fs.rename(tempFile, ORDERS_FILE)
+  } catch {
+    await fs.writeFile(ORDERS_FILE, payload, 'utf8')
+    await fs.unlink(tempFile).catch(() => {})
+  }
 }
 
 function nextLocalOrderId(orders: Order[]): string {
@@ -317,33 +351,13 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const boxes = input.boxes.map((box, index) => buildBoxFromInput(box, index))
   const subtotal = boxes.reduce((sum, box) => sum + box.bundlePrice, 0)
 
-  const distanceKm =
-    typeof input.distanceKm === 'number' && Number.isFinite(input.distanceKm) && input.distanceKm > 0
-      ? Math.round(input.distanceKm * 10) / 10
-      : null
-
-  const zone = input.deliveryZone
-    ? getDeliveryZone(input.deliveryZone)
-    : distanceKm !== null
-      ? getDeliveryZoneForKm(distanceKm)
-      : getDeliveryZone('pickup')
-
-  const deliveryFee =
-    typeof input.deliveryFee === 'number' && input.deliveryFee >= 0
-      ? Math.round(input.deliveryFee)
-      : distanceKm !== null && zone.id !== 'pickup'
-        ? calculateDeliveryFeeForKm(distanceKm)
-        : zone.fee
-
-  const fulfillmentType: FulfillmentType =
-    zone.id !== 'pickup' || deliveryFee > 0 ? 'delivery' : 'pickup'
   const deliveryAddress = (input.deliveryAddress ?? '').trim()
+  const distanceKm = null
+  const deliveryFee = 0
+  const fulfillmentType: FulfillmentType =
+    deliveryAddress && !deliveryAddress.toLowerCase().startsWith('pickup') ? 'delivery' : 'pickup'
 
-  if (fulfillmentType === 'delivery' && !deliveryAddress && input.orderStatus === undefined) {
-    throw new Error('Please enter a delivery address or drop-off pin.')
-  }
-
-  const totalAmount = subtotal + deliveryFee
+  const totalAmount = subtotal
   const paymentReference = (input.paymentReference ?? '').trim()
   const paymentReceiptUrl = (input.paymentReceiptUrl ?? '').trim()
   const paymentMethod: PaymentMethod = input.paymentMethod === 'cash' ? 'cash' : 'gcash'
@@ -374,7 +388,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         contact,
         email: (input.email ?? '').trim(),
         fulfillment_type: fulfillmentType,
-        delivery_zone: zone.id,
+        delivery_zone: 'pickup',
         distance_km: distanceKm,
         delivery_address: deliveryAddress,
         delivery_date: (input.deliveryDate ?? '').trim(),
@@ -462,7 +476,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     contact,
     email: (input.email ?? '').trim(),
     fulfillmentType,
-    deliveryZone: zone.id,
+    deliveryZone: 'pickup',
     distanceKm,
     deliveryAddress,
     deliveryDate: (input.deliveryDate ?? '').trim(),
@@ -513,16 +527,17 @@ export async function updateOrder(id: string, patch: UpdateOrderInput): Promise<
     const current = existingRow as SupabaseOrderRow
     const now = new Date().toISOString()
 
-    const deliveryZone = patch.deliveryZone ?? current.delivery_zone ?? 'pickup'
-    const deliveryFee =
-      typeof patch.deliveryFee === 'number' && patch.deliveryFee >= 0
-        ? Math.round(patch.deliveryFee)
-        : patch.deliveryZone
-          ? getDeliveryZone(patch.deliveryZone).fee
-          : current.delivery_fee
+    const deliveryAddress =
+      patch.deliveryAddress !== undefined
+        ? patch.deliveryAddress.trim()
+        : current.delivery_address
     const fulfillmentType: FulfillmentType =
-      deliveryZone !== 'pickup' || deliveryFee > 0 ? 'delivery' : 'pickup'
-    const totalAmount = current.subtotal + deliveryFee
+      deliveryAddress && !deliveryAddress.toLowerCase().startsWith('pickup')
+        ? 'delivery'
+        : 'pickup'
+    const deliveryZone = 'pickup'
+    const deliveryFee = 0
+    const totalAmount = current.subtotal
 
     const paymentStatus = patch.paymentStatus ?? current.payment_status
     const paymentMethod = patch.paymentMethod ?? current.payment_method
@@ -533,14 +548,14 @@ export async function updateOrder(id: string, patch: UpdateOrderInput): Promise<
     let paidAt = patch.paidAt !== undefined ? patch.paidAt : current.paid_at
 
     if (patch.paymentStatus === 'paid') {
-      if (patch.amountPaid === undefined && current.amount_paid === 0) {
+      if ((patch.amountPaid === undefined || amountPaid === 0) && current.amount_paid === 0) {
         amountPaid = totalAmount
       }
       if (!paidAt) {
         paidAt = now
       }
     } else if (patch.paymentStatus === 'unpaid' || patch.paymentStatus === 'refunded') {
-      if (patch.amountPaid === undefined) {
+      if (patch.amountPaid === undefined || current.payment_status !== patch.paymentStatus) {
         amountPaid = 0
       }
       if (patch.paidAt === undefined) {
@@ -627,16 +642,13 @@ export async function updateOrder(id: string, patch: UpdateOrderInput): Promise<
   const current = orders[index]
   const now = new Date().toISOString()
 
-  const deliveryZone = patch.deliveryZone ?? current.deliveryZone ?? 'pickup'
-  const deliveryFee =
-    typeof patch.deliveryFee === 'number' && patch.deliveryFee >= 0
-      ? Math.round(patch.deliveryFee)
-      : patch.deliveryZone
-        ? getDeliveryZone(patch.deliveryZone).fee
-        : current.deliveryFee
+  const deliveryAddress =
+    patch.deliveryAddress !== undefined ? patch.deliveryAddress.trim() : current.deliveryAddress
   const fulfillmentType: FulfillmentType =
-    deliveryZone !== 'pickup' || deliveryFee > 0 ? 'delivery' : 'pickup'
-  const totalAmount = current.subtotal + deliveryFee
+    deliveryAddress && !deliveryAddress.toLowerCase().startsWith('pickup') ? 'delivery' : 'pickup'
+  const deliveryZone = 'pickup'
+  const deliveryFee = 0
+  const totalAmount = current.subtotal
 
   const paymentStatus = patch.paymentStatus ?? current.paymentStatus
   const paymentMethod = patch.paymentMethod ?? current.paymentMethod
@@ -648,14 +660,14 @@ export async function updateOrder(id: string, patch: UpdateOrderInput): Promise<
   let paidAt = patch.paidAt !== undefined ? patch.paidAt : current.paidAt
 
   if (patch.paymentStatus === 'paid') {
-    if (patch.amountPaid === undefined && current.amountPaid === 0) {
+    if ((patch.amountPaid === undefined || amountPaid === 0) && current.amountPaid === 0) {
       amountPaid = totalAmount
     }
     if (!paidAt) {
       paidAt = now
     }
   } else if (patch.paymentStatus === 'unpaid' || patch.paymentStatus === 'refunded') {
-    if (patch.amountPaid === undefined) {
+    if (patch.amountPaid === undefined || current.paymentStatus !== patch.paymentStatus) {
       amountPaid = 0
     }
     if (patch.paidAt === undefined) {
@@ -790,28 +802,69 @@ function normalizeContact(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
-export async function trackCustomerOrder(
-  orderIdInput: string,
-  contactInput: string,
-): Promise<Order | null> {
-  const orderId = orderIdInput.trim().toUpperCase()
-  const contactNorm = normalizeContact(contactInput)
-  if (!orderId || contactNorm.length < 3) return null
+function normalizePhoneTail(value: string): string {
+  const digits = value.replace(/\D/g, '')
+  if (digits.startsWith('63') && digits.length >= 12) {
+    return digits.slice(2)
+  }
+  if (digits.startsWith('0') && digits.length >= 10) {
+    return digits.slice(1)
+  }
+  return digits
+}
 
-  const orders = await listOrders()
-  const match = orders.find((order) => order.id.toUpperCase() === orderId)
-  if (!match) return null
+function contactMatchesOrder(order: Order, rawContact: string): boolean {
+  const contactNorm = normalizeContact(rawContact)
+  const storedContact = normalizeContact(order.contact)
+  const storedEmail = normalizeContact(order.email)
 
-  const storedContact = normalizeContact(match.contact)
-  const storedEmail = normalizeContact(match.email)
   if (
     storedContact.includes(contactNorm) ||
     contactNorm.includes(storedContact) ||
     (storedEmail && storedEmail === contactNorm)
   ) {
-    return match
+    return true
   }
-  return null
+
+  const inputDigits = normalizePhoneTail(rawContact)
+  const storedDigits = normalizePhoneTail(order.contact)
+  if (inputDigits.length >= 7 && storedDigits.length >= 7) {
+    return storedDigits.endsWith(inputDigits) || inputDigits.endsWith(storedDigits)
+  }
+
+  return false
+}
+
+export async function trackCustomerOrder(
+  orderIdInput: string,
+  contactInput: string,
+): Promise<Order | null> {
+  const cleaned = orderIdInput.trim().replace(/^#+/, '').toUpperCase()
+  const orderId = /^\d+$/.test(cleaned) ? `SB-${cleaned}` : cleaned
+  const contactNorm = normalizeContact(contactInput)
+  if (!orderId || contactNorm.length < 3) return null
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdminClient()
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*, order_boxes(*), payment_events(*)')
+      .ilike('id', orderId)
+      .maybeSingle()
+
+    if (error) {
+      throw new Error(`Supabase trackCustomerOrder failed: ${error.message}`)
+    }
+    if (!data) return null
+    const match = mapSupabaseRowToOrder(data as SupabaseOrderRow)
+    return contactMatchesOrder(match, contactInput) ? match : null
+  }
+
+  const orders = await ensureLocalStoreFile()
+  const match = orders.find((order) => order.id.toUpperCase() === orderId)
+  if (!match) return null
+
+  return contactMatchesOrder(match, contactInput) ? match : null
 }
 
 export function computeDashboardMetrics(orders: Order[]): DashboardMetrics {

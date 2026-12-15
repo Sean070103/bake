@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import {
   ArrowRight,
   Check,
   Copy,
   Download,
+  ExternalLink,
   ImagePlus,
   MapPin,
   Maximize2,
@@ -18,23 +20,34 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import type { PinnedLocation } from '@/components/location-map-picker'
 import {
+  type BiteTreat,
   type BoxSize,
-  type BundleTier,
+  type CookieBundleTier,
   type CookieProduct,
-  type DeliveryZoneId,
   type Order,
   type PaymentMethod,
+  BITE_TREATS,
   BUNDLE_PRICING,
-  DELIVERY_ZONES,
+  CHRISTMAS_TAG_PRICE,
+  LOCATION_QUICK_HINTS,
   PAYMENT_INSTRUCTIONS,
   PAYMENT_METHOD_LABELS,
+  QUICK_HINT_COORDS,
   STORE_ORIGIN,
   evaluateBox,
+  findBiteTreat,
+  formatBoxLabel,
   formatPeso,
-  getDeliveryZone,
   getPresetSlots,
+  splitAddressAndMapUrl,
 } from '@/lib/bakery'
+
+const LocationMapPicker = dynamic(() => import('@/components/location-map-picker'), {
+  ssr: false,
+  loading: () => <div className="sb-map-loading">Loading interactive map...</div>,
+})
 
 type BagBox = {
   id: string
@@ -43,10 +56,18 @@ type BagBox = {
   quantity: number
 }
 
+type TubBagItem = {
+  id: string
+  biteId: string
+  christmasTag: boolean
+  quantity: number
+}
+
 type BoxBuilderProps = {
   products: CookieProduct[]
+  bites?: BiteTreat[]
   presetRequest?: {
-    tier: BundleTier
+    tier: CookieBundleTier
     size: BoxSize
     nonce: number
   } | null
@@ -54,28 +75,35 @@ type BoxBuilderProps = {
     name: string
     nonce: number
   } | null
+  addBiteRequest?: {
+    id: string
+    nonce: number
+  } | null
 }
 
-export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBuilderProps) {
+export function BoxBuilder({
+  products,
+  bites = BITE_TREATS,
+  presetRequest,
+  addCookieRequest,
+  addBiteRequest,
+}: BoxBuilderProps) {
   const [boxSize, setBoxSize] = useState<BoxSize>(4)
   const [selectedNames, setSelectedNames] = useState<string[]>([])
   const [isPacked, setIsPacked] = useState(false)
   const [currentBoxQty, setCurrentBoxQty] = useState(1)
   const [bag, setBag] = useState<BagBox[]>([])
+  const [tubBag, setTubBag] = useState<TubBagItem[]>([])
+  const [christmasTagForNextTub, setChristmasTagForNextTub] = useState(false)
   const [showCheckout, setShowCheckout] = useState(false)
 
   // Checkout form state
   const [customerName, setCustomerName] = useState('')
   const [contact, setContact] = useState('')
   const [deliveryDate, setDeliveryDate] = useState('')
-  const [deliveryMode, setDeliveryMode] = useState<'pickup' | 'delivery'>('pickup')
-  const [deliveryZone, setDeliveryZone] = useState<DeliveryZoneId>('pickup')
-  const [distanceKm, setDistanceKm] = useState<number | null>(null)
-  const [estimatedFee, setEstimatedFee] = useState<number | null>(null)
-  const [matchedLocation, setMatchedLocation] = useState<string | null>(null)
-  const [estimatingDelivery, setEstimatingDelivery] = useState(false)
-  const [estimateNote, setEstimateNote] = useState<string | null>(null)
   const [deliveryAddress, setDeliveryAddress] = useState('')
+  const [pinnedLocation, setPinnedLocation] = useState<PinnedLocation | null>(null)
+  const [showMapPicker, setShowMapPicker] = useState(true)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('gcash')
   const [paymentReference, setPaymentReference] = useState('')
   const [paymentReceiptUrl, setPaymentReceiptUrl] = useState('')
@@ -107,6 +135,10 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
     if (!addCookieRequest) return
     setConfirmedOrder(null)
     setIsPacked(false)
+    if (boxSize === 1) {
+      setSelectedNames([addCookieRequest.name])
+      return
+    }
     setSelectedNames((current) => {
       if (current.length < boxSize) {
         return [...current, addCookieRequest.name]
@@ -119,6 +151,31 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
       return current
     })
   }, [addCookieRequest, boxSize])
+
+  useEffect(() => {
+    if (!addBiteRequest) return
+    setConfirmedOrder(null)
+    setTubBag((current) => {
+      const existing = current.find(
+        (t) => t.biteId === addBiteRequest.id && t.christmasTag === christmasTagForNextTub,
+      )
+      if (existing) {
+        return current.map((t) =>
+          t.id === existing.id ? { ...t, quantity: Math.min(20, t.quantity + 1) } : t,
+        )
+      }
+      return [
+        ...current,
+        {
+          id: `tub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          biteId: addBiteRequest.id,
+          christmasTag: christmasTagForNextTub,
+          quantity: 1,
+        },
+      ]
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addBiteRequest])
 
   const evaluation = evaluateBox(boxSize, selectedNames)
   const remainingSlots = boxSize - evaluation.filledCount
@@ -135,6 +192,11 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
   }
 
   function addCookie(name: string) {
+    if (boxSize === 1) {
+      setSelectedNames([name])
+      setIsPacked(false)
+      return
+    }
     if (selectedNames.length >= boxSize) return
     setSelectedNames((current) => {
       if (current.length >= boxSize) return current
@@ -157,7 +219,7 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
     setIsPacked(false)
   }
 
-  function applyPreset(tier: BundleTier) {
+  function applyPreset(tier: CookieBundleTier) {
     setSelectedNames(getPresetSlots(tier, boxSize))
     setIsPacked(false)
   }
@@ -202,32 +264,88 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
     setBag((current) => current.filter((box) => box.id !== id))
   }
 
+  function addTubToOrder(biteId: string) {
+    setConfirmedOrder(null)
+    setTubBag((current) => {
+      const existing = current.find(
+        (t) => t.biteId === biteId && t.christmasTag === christmasTagForNextTub,
+      )
+      if (existing) {
+        return current.map((t) =>
+          t.id === existing.id ? { ...t, quantity: Math.min(20, t.quantity + 1) } : t,
+        )
+      }
+      return [
+        ...current,
+        {
+          id: `tub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          biteId,
+          christmasTag: christmasTagForNextTub,
+          quantity: 1,
+        },
+      ]
+    })
+  }
+
+  function updateTubQty(id: string, delta: number) {
+    setTubBag((current) =>
+      current.flatMap((tub) => {
+        if (tub.id !== id) return [tub]
+        const nextQty = tub.quantity + delta
+        return nextQty <= 0 ? [] : [{ ...tub, quantity: Math.min(20, nextQty) }]
+      }),
+    )
+  }
+
+  function toggleTubChristmasTag(id: string) {
+    setTubBag((current) =>
+      current.map((tub) => (tub.id === id ? { ...tub, christmasTag: !tub.christmasTag } : tub)),
+    )
+  }
+
+  function removeTubFromOrder(id: string) {
+    setTubBag((current) => current.filter((tub) => tub.id !== id))
+  }
+
   const orderBoxesForCheckout: BagBox[] = [
     ...bag,
-    ...(evaluation.isComplete && isPacked
+    ...(evaluation.isComplete && (isPacked || tubBag.length > 0 || bag.length > 0)
       ? [{ id: 'current-box', size: boxSize, selectedNames, quantity: currentBoxQty }]
       : []),
   ]
 
-  const totalBoxCount = orderBoxesForCheckout.reduce((sum, item) => sum + item.quantity, 0)
+  const tubEvaluations = tubBag
+    .map((entry) => {
+      const bite = findBiteTreat(entry.biteId)
+      if (!bite) return null
+      const unitTotal = bite.unitPrice + (entry.christmasTag ? CHRISTMAS_TAG_PRICE : 0)
+      return {
+        ...entry,
+        bite,
+        unitTotal,
+        lineTotal: unitTotal * entry.quantity,
+      }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+
+  const totalBoxCount =
+    orderBoxesForCheckout.reduce((sum, item) => sum + item.quantity, 0) +
+    tubEvaluations.reduce((sum, item) => sum + item.quantity, 0)
+
+  const hasCheckoutItems = orderBoxesForCheckout.length > 0 || tubEvaluations.length > 0
 
   const bagEvaluations = orderBoxesForCheckout.map((b) => ({
     ...b,
     eval: evaluateBox(b.size, b.selectedNames),
   }))
 
-  const orderSubtotal = bagEvaluations.reduce(
+  const cookieSubtotal = bagEvaluations.reduce(
     (sum, item) => sum + (item.eval.bundlePrice ?? item.eval.menuTotal) * item.quantity,
     0,
   )
-  const activeDeliveryZone = getDeliveryZone(deliveryZone)
-  const activeDeliveryFee =
-    deliveryMode === 'pickup'
-      ? 0
-      : estimatedFee !== null
-        ? estimatedFee
-        : activeDeliveryZone.fee
-  const orderTotal = orderSubtotal + activeDeliveryFee
+  const tubSubtotal = tubEvaluations.reduce((sum, item) => sum + item.lineTotal, 0)
+  const orderSubtotal = cookieSubtotal + tubSubtotal
+  const orderTotal = orderSubtotal
 
   async function copyText(text: string, tag: string) {
     try {
@@ -270,83 +388,40 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
     setReceiptFileName('')
   }
 
-  const estimateDistanceFromAddress = async (rawAddress: string) => {
-    const trimmed = rawAddress.trim()
-    if (trimmed.length < 3) {
-      setEstimateNote(null)
-      setMatchedLocation(null)
-      setDistanceKm(null)
-      setEstimatedFee(null)
-      return
-    }
-    setEstimatingDelivery(true)
-    setEstimateNote(null)
-    try {
-      const response = await fetch('/api/delivery/estimate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address: trimmed }),
-      })
-      const data = await response.json()
-      if (data.found) {
-        setDistanceKm(data.distanceKm as number)
-        setDeliveryZone(data.zoneId as DeliveryZoneId)
-        setEstimatedFee(data.fee as number)
-        setMatchedLocation(data.matchedLocation as string)
-        setEstimateNote(null)
-      } else {
-        setDistanceKm(null)
-        setEstimatedFee(null)
-        setMatchedLocation(null)
-        setEstimateNote(
-          data.message || 'Could not auto-detect address — pick a distance bracket below.',
-        )
-      }
-    } catch {
-      setEstimateNote('Auto-calculation unavailable — pick your distance bracket below.')
-    } finally {
-      setEstimatingDelivery(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!showCheckout || deliveryMode !== 'delivery') return
-    const trimmed = deliveryAddress.trim()
-    if (trimmed.length < 4) return
-    const timer = setTimeout(() => {
-      void estimateDistanceFromAddress(trimmed)
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [deliveryAddress, deliveryMode, showCheckout])
-
-  function selectDeliveryMode(mode: 'pickup' | 'delivery') {
-    setDeliveryMode(mode)
-    if (mode === 'pickup') {
-      setDeliveryZone('pickup')
-      setDistanceKm(null)
-      setEstimatedFee(null)
-      setMatchedLocation(null)
-      setEstimateNote(null)
-    } else if (deliveryZone === 'pickup') {
-      setDeliveryZone('within_3km')
-    }
-  }
-
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault()
-    if (orderBoxesForCheckout.length === 0) {
-      setSubmitError('Please pack at least one complete box before placing an order.')
+    if (!hasCheckoutItems) {
+      setSubmitError('Please pack at least one cookie box, solo cookie, or bite tub first.')
       return
     }
     setSubmitting(true)
     setSubmitError(null)
     try {
-      const expandedBoxes = orderBoxesForCheckout.flatMap((b) =>
+      const expandedCookieBoxes = orderBoxesForCheckout.flatMap((b) =>
         Array.from({ length: b.quantity }, () => ({
+          kind: 'cookie-box' as const,
           size: b.size,
           selectedNames: b.selectedNames,
         })),
       )
+
+      const expandedTubs = tubEvaluations.flatMap((t) =>
+        Array.from({ length: t.quantity }, () => ({
+          kind: 'bite-tub' as const,
+          size: 1 as const,
+          selectedNames: [t.bite.name],
+          biteId: t.bite.id,
+          christmasTag: t.christmasTag,
+        })),
+      )
+
+      const cleanAddress = deliveryAddress.trim()
+      const addressWithPin =
+        pinnedLocation && cleanAddress
+          ? `${cleanAddress} (Pin: ${pinnedLocation.googleMapsUrl})`
+          : pinnedLocation
+            ? `Pinned home (Pin: ${pinnedLocation.googleMapsUrl})`
+            : cleanAddress
 
       const response = await fetch('/api/orders', {
         method: 'POST',
@@ -355,15 +430,13 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
           customerName,
           contact,
           deliveryDate,
-          deliveryZone: deliveryMode === 'pickup' ? 'pickup' : deliveryZone,
-          distanceKm: deliveryMode === 'delivery' ? distanceKm : null,
-          deliveryFee: activeDeliveryFee,
-          deliveryAddress: deliveryMode === 'delivery' ? deliveryAddress : '',
+          deliveryFee: 0,
+          deliveryAddress: addressWithPin,
           notes,
           paymentMethod,
           paymentReference,
           paymentReceiptUrl: paymentMethod === 'gcash' ? paymentReceiptUrl : '',
-          boxes: expandedBoxes,
+          boxes: [...expandedCookieBoxes, ...expandedTubs],
         }),
       })
       const data = await response.json()
@@ -372,17 +445,13 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
       }
       setConfirmedOrder(data.order as Order)
       setBag([])
+      setTubBag([])
       setSelectedNames([])
       setCurrentBoxQty(1)
       setIsPacked(false)
       setShowCheckout(false)
-      setDeliveryMode('pickup')
-      setDeliveryZone('pickup')
-      setDistanceKm(null)
-      setEstimatedFee(null)
-      setMatchedLocation(null)
-      setEstimateNote(null)
       setDeliveryAddress('')
+      setPinnedLocation(null)
       setPaymentReference('')
       setPaymentReceiptUrl('')
       setReceiptFileName('')
@@ -427,11 +496,17 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
           </p>
         </div>
         <div className="builder-head-meta">
-          {bag.length > 0 && (
+          {(bag.length > 0 || tubEvaluations.length > 0) && (
             <span className="builder-bag-pill">
               <ShoppingBag aria-hidden="true" />
-              {bag.reduce((sum, b) => sum + b.quantity, 0)}{' '}
-              {bag.reduce((sum, b) => sum + b.quantity, 0) === 1 ? 'box' : 'boxes'} in order
+              {bag.reduce((sum, b) => sum + b.quantity, 0) +
+                tubEvaluations.reduce((sum, t) => sum + t.quantity, 0)}{' '}
+              {bag.reduce((sum, b) => sum + b.quantity, 0) +
+                tubEvaluations.reduce((sum, t) => sum + t.quantity, 0) ===
+              1
+                ? 'item'
+                : 'items'}{' '}
+              in order
             </span>
           )}
           <span className="builder-count" aria-live="polite">
@@ -491,12 +566,12 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
           </div>
           <div className="order-confirmation-grid">
             <div>
-              <span className="conf-label">Boxes ({confirmedOrder.boxes.length})</span>
+              <span className="conf-label">Items ({confirmedOrder.boxes.length})</span>
               <ul>
                 {confirmedOrder.boxes.map((box) => (
                   <li key={box.id}>
                     <strong>
-                      Box of {box.size} · {box.bundleName} ({formatPeso(box.bundlePrice)})
+                      {formatBoxLabel(box)} ({formatPeso(box.bundlePrice)})
                     </strong>
                     <span>{box.cookies.map((c) => `${c.quantity}× ${c.name}`).join(', ')}</span>
                   </li>
@@ -508,9 +583,6 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
               <p>
                 <strong>Total:</strong> {formatPeso(confirmedOrder.totalAmount)} ·{' '}
                 {PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod]}
-                {confirmedOrder.deliveryFee > 0
-                  ? ` (incl. ${formatPeso(confirmedOrder.deliveryFee)} delivery)`
-                  : ''}
               </p>
               <p>
                 <strong>Payment status:</strong>{' '}
@@ -522,11 +594,28 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                     ? 'Paid'
                     : 'Awaiting payment'}
               </p>
-              {confirmedOrder.deliveryAddress && (
-                <p>
-                  <strong>Delivery to:</strong> {confirmedOrder.deliveryAddress}
-                </p>
-              )}
+              {confirmedOrder.deliveryAddress &&
+                (() => {
+                  const parsed = splitAddressAndMapUrl(confirmedOrder.deliveryAddress)
+                  return (
+                    <p>
+                      <strong>Location:</strong> {parsed.addressText}
+                      {parsed.mapUrl && (
+                        <>
+                          {' '}
+                          <a
+                            href={parsed.mapUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="sb-inline-map-link"
+                          >
+                            View on Google Maps <ExternalLink aria-hidden="true" />
+                          </a>
+                        </>
+                      )}
+                    </p>
+                  )
+                })()}
               {confirmedOrder.deliveryDate && (
                 <p>
                   <strong>Preferred date:</strong> {confirmedOrder.deliveryDate}
@@ -578,8 +667,17 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
       <div className="builder-layout">
         <div className="builder-controls">
           <fieldset className="box-size-picker">
-            <legend>1. Choose your box size</legend>
-            <div className="box-size-options">
+            <legend>1. Choose your cookie pack</legend>
+            <div className="box-size-options is-three-col">
+              <button
+                className={boxSize === 1 ? 'box-size-option is-selected' : 'box-size-option'}
+                type="button"
+                aria-pressed={boxSize === 1}
+                onClick={() => changeBoxSize(1)}
+              >
+                <span>Solo (1 cookie)</span>
+                <small>From {formatPeso(60)} · Just one treat</small>
+              </button>
               {([4, 6] as const).map((size) => (
                 <button
                   className={boxSize === size ? 'box-size-option is-selected' : 'box-size-option'}
@@ -598,48 +696,56 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
             </div>
           </fieldset>
 
-          <div className="builder-presets" aria-label="Quick bundle presets">
-            <span className="presets-label">
-              <Sparkles aria-hidden="true" /> Quick fill:
-            </span>
-            <button
-              type="button"
-              className="preset-chip"
-              onClick={() => applyPreset('Classic Assorted')}
-            >
-              Classic Assorted ({formatPeso(BUNDLE_PRICING['Classic Assorted'][boxSize])})
-            </button>
-            <button
-              type="button"
-              className="preset-chip"
-              onClick={() => applyPreset('Soft Bakes Bundle')}
-            >
-              Soft Bakes Mix ({formatPeso(BUNDLE_PRICING['Soft Bakes Bundle'][boxSize])})
-            </button>
-            <button
-              type="button"
-              className="preset-chip"
-              onClick={() => applyPreset('Premium Assorted')}
-            >
-              Premium Assorted ({formatPeso(BUNDLE_PRICING['Premium Assorted'][boxSize])})
-            </button>
-            {selectedNames.length > 0 && (
+          {boxSize !== 1 && (
+            <div className="builder-presets" aria-label="Quick bundle presets">
+              <span className="presets-label">
+                <Sparkles aria-hidden="true" /> Quick fill:
+              </span>
               <button
                 type="button"
-                className="preset-chip preset-clear"
-                onClick={clearCurrentBox}
+                className="preset-chip"
+                onClick={() => applyPreset('Classic Assorted')}
               >
-                <RotateCcw aria-hidden="true" /> Clear
+                Classic Assorted ({formatPeso(BUNDLE_PRICING['Classic Assorted'][boxSize])})
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('Soft Bakes Bundle')}
+              >
+                Soft Bakes Mix ({formatPeso(BUNDLE_PRICING['Soft Bakes Bundle'][boxSize])})
+              </button>
+              <button
+                type="button"
+                className="preset-chip"
+                onClick={() => applyPreset('Premium Assorted')}
+              >
+                Premium Assorted ({formatPeso(BUNDLE_PRICING['Premium Assorted'][boxSize])})
+              </button>
+              {selectedNames.length > 0 && (
+                <button
+                  type="button"
+                  className="preset-chip preset-clear"
+                  onClick={clearCurrentBox}
+                >
+                  <RotateCcw aria-hidden="true" /> Clear
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="builder-flavors" role="group" aria-label="Choose cookie flavors">
             <div className="builder-flavors-heading">
-              <h4>2. Pick your cookies (repeat flavors allowed)</h4>
+              <h4>
+                {boxSize === 1
+                  ? '2. Pick your solo cookie'
+                  : '2. Pick your cookies (repeat flavors allowed)'}
+              </h4>
               <span>
                 {remainingSlots === 0
-                  ? 'Box full — remove one or pack your box'
+                  ? boxSize === 1
+                    ? 'Ready — tap pack or click another flavor to swap'
+                    : 'Box full — remove one or pack your box'
                   : `${remainingSlots} ${remainingSlots === 1 ? 'slot' : 'slots'} left`}
               </span>
             </div>
@@ -647,7 +753,7 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
               {products.map((product) => {
                 const qty = countByName.get(product.name) ?? 0
                 const isSelected = qty > 0
-                const isBoxFull = evaluation.filledCount >= boxSize
+                const isBoxFull = boxSize !== 1 && evaluation.filledCount >= boxSize
                 return (
                   <div
                     className={
@@ -662,7 +768,7 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                       onClick={() => addCookie(product.name)}
                       aria-label={`Add ${product.name} to box`}
                     >
-                      <img src={product.image} alt="" loading="lazy" />
+                      <img src={product.boxImage ?? product.image} alt="" loading="lazy" />
                       <span className="builder-cookie-copy">
                         <span className="builder-cookie-tier">
                           {product.category === 'classic' ? 'Classic' : 'Premium'}
@@ -730,7 +836,11 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
               disabled={!evaluation.isComplete}
               onClick={handlePackBox}
             >
-              {isPacked ? 'Packed with love' : 'Pack my box'}
+              {isPacked
+                ? 'Packed with love'
+                : boxSize === 1
+                  ? 'Order solo cookie'
+                  : 'Pack my box'}
               {isPacked ? <PackageCheck aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
             </button>
             {evaluation.isComplete && (
@@ -739,56 +849,127 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                 type="button"
                 onClick={addCurrentBoxToBagAndReset}
               >
-                <Plus aria-hidden="true" /> Add box &amp; build another
+                <Plus aria-hidden="true" />{' '}
+                {boxSize === 1 ? 'Add solo & pick another' : 'Add box & build another'}
               </button>
             )}
+          </div>
+
+          <div className="builder-bites-panel" role="group" aria-label="Snackable Bite Tubs">
+            <div className="builder-flavors-heading">
+              <h4>3. Add Snackable Bite Tubs (optional)</h4>
+              <span>Order with cookies or on their own</span>
+            </div>
+            <label className="xmas-tag-toggle">
+              <input
+                type="checkbox"
+                checked={christmasTagForNextTub}
+                onChange={(e) => setChristmasTagForNextTub(e.target.checked)}
+              />
+              <span>
+                <strong>Christmas gift tubs available!</strong> Add a Christmas tag for only{' '}
+                <b>₱ {CHRISTMAS_TAG_PRICE}.00</b> per tub
+              </span>
+            </label>
+            <div className="builder-bites-grid">
+              {bites.map((bite) => {
+                const activePrice =
+                  bite.unitPrice + (christmasTagForNextTub ? CHRISTMAS_TAG_PRICE : 0)
+                return (
+                  <div className="builder-bite-card" key={bite.id}>
+                    <img src={bite.boxImage} alt={bite.name} loading="lazy" />
+                    <div className="builder-bite-info">
+                      <span className="builder-cookie-tier">
+                        {bite.label} · {bite.countLabel}
+                      </span>
+                      <strong>{bite.name}</strong>
+                      <p>{bite.note}</p>
+                      <div className="builder-bite-bottom">
+                        <span className="builder-bite-price">₱ {activePrice}.00 / tub</span>
+                        <button
+                          type="button"
+                          className="preset-chip is-selected"
+                          onClick={() => addTubToOrder(bite.id)}
+                        >
+                          <Plus aria-hidden="true" /> Add tub
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
 
         <aside className="builder-preview" aria-label="Your custom cookie box">
           <div className={`builder-box ${isPacked ? 'is-packed' : ''}`}>
-            <div className={`builder-tray ${boxSize === 6 ? 'is-large' : ''}`}>
-              {Array.from({ length: boxSize }, (_, index) => {
-                const name = selectedNames[index]
-                const product = name ? products.find((item) => item.name === name) : undefined
-                return (
-                  <div
-                    className={product ? 'builder-box-slot has-cookie' : 'builder-box-slot'}
-                    key={index}
-                  >
-                    {product ? (
-                      <div
-                        className="builder-packed-cookie"
-                        style={{ animationDelay: `${index * 70}ms` }}
-                      >
-                        <button
-                          type="button"
-                          className="slot-remove-btn"
-                          onClick={() => removeSlotAt(index)}
-                          aria-label={`Remove ${product.name} from slot ${index + 1}`}
-                          title="Remove cookie"
-                        >
-                          <X aria-hidden="true" />
-                        </button>
-                        <img src={product.image} alt={isPacked ? product.name : ''} />
-                        <span>{product.name}</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="builder-empty-slot"
-                        aria-hidden="true"
-                        tabIndex={-1}
-                      >
-                        +
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
+            <div className="builder-box-top">
+              <div className="builder-box-brand">
+                <span className="builder-box-seal">SB</span>
+                <div>
+                  <strong>Soft Bakes</strong>
+                  <small>BY SIESTINE · HANDCRAFTED BOX</small>
+                </div>
+              </div>
+              <span className="builder-box-capacity">
+                {boxSize === 1
+                  ? `Solo · ${evaluation.filledCount}/1`
+                  : `Box of ${boxSize} · ${evaluation.filledCount}/${boxSize}`}
+              </span>
             </div>
-            <span className="builder-box-label">SOFT BAKES · MADE FOR YOU</span>
-            {isPacked && <span className="builder-packed-stamp" aria-hidden="true">Packed</span>}
+
+            <div className="builder-box-inner">
+              <div
+                className={`builder-tray ${boxSize === 6 ? 'is-large' : boxSize === 1 ? 'is-solo' : ''}`}
+              >
+                {Array.from({ length: boxSize }, (_, index) => {
+                  const name = selectedNames[index]
+                  const product = name ? products.find((item) => item.name === name) : undefined
+                  return (
+                    <div
+                      className={product ? 'builder-box-slot has-cookie' : 'builder-box-slot'}
+                      key={index}
+                    >
+                      <span className="builder-slot-num">0{index + 1}</span>
+                      {product ? (
+                        <div
+                          className="builder-packed-cookie"
+                          style={{ animationDelay: `${index * 70}ms` }}
+                        >
+                          <button
+                            type="button"
+                            className="slot-remove-btn"
+                            onClick={() => removeSlotAt(index)}
+                            aria-label={`Remove ${product.name} from slot ${index + 1}`}
+                            title="Remove cookie"
+                          >
+                            <X aria-hidden="true" />
+                          </button>
+                          <img
+                            src={product.boxImage ?? product.image}
+                            alt={isPacked ? product.name : ''}
+                          />
+                          <span>{product.name}</span>
+                        </div>
+                      ) : (
+                        <div className="builder-empty-slot" aria-hidden="true">
+                          <span>+</span>
+                          <small>Pick cookie</small>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="builder-box-footer">
+              <span className="builder-box-ribbon" aria-hidden="true" />
+              <span className="builder-box-label">SOFT BAKES · MADE FOR YOU</span>
+              <span className="builder-box-ribbon" aria-hidden="true" />
+            </div>
+            {isPacked && <span className="builder-packed-stamp" aria-hidden="true">Packed ✓</span>}
           </div>
 
           <div className="builder-summary" aria-live="polite">
@@ -827,10 +1008,15 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
             </div>
           </div>
 
-          {bag.length > 0 && (
+          {(bag.length > 0 || tubEvaluations.length > 0) && (
             <div className="builder-bag-list">
               <div className="builder-bag-heading">
-                <strong>Added boxes ({bag.reduce((s, b) => s + b.quantity, 0)})</strong>
+                <strong>
+                  Added items (
+                  {bag.reduce((s, b) => s + b.quantity, 0) +
+                    tubEvaluations.reduce((s, t) => s + t.quantity, 0)}
+                  )
+                </strong>
                 <button
                   type="button"
                   className="bag-checkout-toggle"
@@ -846,7 +1032,9 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                   <div className="builder-bag-item" key={entry.id}>
                     <div>
                       <strong>
-                        Box #{idx + 1} · {ev.bundleTier} ({entry.size} pcs)
+                        {entry.size === 1
+                          ? `Solo Cookie #${idx + 1}`
+                          : `Box #${idx + 1} · ${ev.bundleTier} (${entry.size} pcs)`}
                       </strong>
                       <small>
                         {ev.items.map((item) => `${item.quantity}× ${item.product.name}`).join(', ')}
@@ -882,10 +1070,55 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                   </div>
                 )
               })}
+              {tubEvaluations.map((tub) => (
+                <div className="builder-bag-item" key={tub.id}>
+                  <div>
+                    <strong>
+                      {tub.bite.name} · {tub.bite.countLabel}
+                    </strong>
+                    <div className="tub-bag-meta">
+                      <button
+                        type="button"
+                        className={tub.christmasTag ? 'tub-tag-pill is-on' : 'tub-tag-pill'}
+                        onClick={() => toggleTubChristmasTag(tub.id)}
+                      >
+                        {tub.christmasTag ? '✓ Christmas tag (+₱2)' : '+ Add Christmas tag (₱2)'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="builder-bag-item-right">
+                    <div className="bag-qty-inline">
+                      <button
+                        type="button"
+                        onClick={() => updateTubQty(tub.id, -1)}
+                        aria-label={`Decrease ${tub.bite.name} quantity`}
+                      >
+                        <Minus aria-hidden="true" />
+                      </button>
+                      <span>{tub.quantity}×</span>
+                      <button
+                        type="button"
+                        onClick={() => updateTubQty(tub.id, 1)}
+                        aria-label={`Increase ${tub.bite.name} quantity`}
+                      >
+                        <Plus aria-hidden="true" />
+                      </button>
+                    </div>
+                    <span>{formatPeso(tub.lineTotal)}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${tub.bite.name}`}
+                      onClick={() => removeTubFromOrder(tub.id)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
-          {orderBoxesForCheckout.length > 0 && (
+          {hasCheckoutItems && (
             <div className="builder-checkout-cta-wrap">
               <button
                 type="button"
@@ -903,7 +1136,7 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
         </aside>
       </div>
 
-      {orderBoxesForCheckout.length > 0 && showCheckout && (
+      {hasCheckoutItems && showCheckout && (
         <div
           className="checkout-modal-backdrop"
           role="dialog"
@@ -916,7 +1149,7 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
               <div>
                 <p className="builder-eyebrow">Soft Bakes Checkout</p>
                 <h4>
-                  Complete your order ({totalBoxCount} {totalBoxCount === 1 ? 'box' : 'boxes'})
+                  Complete your order ({totalBoxCount} {totalBoxCount === 1 ? 'item' : 'items'})
                 </h4>
               </div>
               <div className="checkout-modal-head-right">
@@ -972,102 +1205,77 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                   />
                 </label>
 
-                <div className="checkout-payment-picker" role="group" aria-label="Pickup or delivery">
-                  <span className="checkout-field-label">
-                    Receive order (from {STORE_ORIGIN.shortLabel})
-                  </span>
-                  <div className="payment-method-toggle">
+                <div className="location-helper-box">
+                  <div className="location-label-row">
+                    <span>Your Location / Address * (search, tap the map to pin home, or type below)</span>
                     <button
                       type="button"
-                      className={
-                        deliveryMode === 'pickup'
-                          ? 'payment-toggle-btn is-selected'
-                          : 'payment-toggle-btn'
-                      }
-                      aria-pressed={deliveryMode === 'pickup'}
-                      onClick={() => selectDeliveryMode('pickup')}
+                      className="map-toggle-btn"
+                      onClick={() => setShowMapPicker((open) => !open)}
                     >
-                      <strong>Pickup</strong>
-                      <small>Kingsrow Subd. · Free</small>
-                    </button>
-                    <button
-                      type="button"
-                      className={
-                        deliveryMode === 'delivery'
-                          ? 'payment-toggle-btn is-selected'
-                          : 'payment-toggle-btn'
-                      }
-                      aria-pressed={deliveryMode === 'delivery'}
-                      onClick={() => selectDeliveryMode('delivery')}
-                    >
-                      <strong>Delivery</strong>
-                      <small>Auto-calculated by distance</small>
+                      <MapPin aria-hidden="true" />
+                      {showMapPicker ? 'Hide map' : 'Find on map'}
                     </button>
                   </div>
-                </div>
-
-                {deliveryMode === 'delivery' && (
-                  <div className="delivery-calc-box">
-                    <label className="checkout-full-field">
-                      <span>Delivery address * (auto-calculates distance from store)</span>
-                      <div className="address-calc-row">
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Brgy. San Rafael, San Pablo City, Laguna"
-                          value={deliveryAddress}
-                          onChange={(e) => setDeliveryAddress(e.target.value)}
-                        />
+                  <label className="checkout-full-field">
+                    <div className="location-input-wrap">
+                      <MapPin aria-hidden="true" />
+                      <input
+                        type="text"
+                        required
+                        placeholder="House #, Street, Barangay, San Pablo City (or type Pickup)"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                      />
+                    </div>
+                  </label>
+                  <div className="location-hints-wrap">
+                    <small>Quick-fill nearby San Pablo / pickup location:</small>
+                    <div className="location-hints-row">
+                      {LOCATION_QUICK_HINTS.map((hint) => (
                         <button
-                          type="button"
-                          className="calc-distance-btn"
-                          disabled={estimatingDelivery || deliveryAddress.trim().length < 3}
-                          onClick={() => void estimateDistanceFromAddress(deliveryAddress)}
-                        >
-                          <MapPin aria-hidden="true" />
-                          {estimatingDelivery ? 'Checking...' : 'Calculate'}
-                        </button>
-                      </div>
-                    </label>
-
-                    {distanceKm !== null && matchedLocation && (
-                      <div className="distance-result-pill">
-                        <MapPin aria-hidden="true" />
-                        <span>
-                          <strong>~{distanceKm} km</strong> from Kingsrow Subd. ({matchedLocation})
-                          · Fee: <strong>{formatPeso(activeDeliveryFee)}</strong>
-                        </span>
-                      </div>
-                    )}
-
-                    {estimateNote && <small className="distance-note">{estimateNote}</small>}
-
-                    <div className="delivery-zone-grid">
-                      {DELIVERY_ZONES.filter((z) => z.id !== 'pickup').map((zone) => (
-                        <button
-                          key={zone.id}
+                          key={hint}
                           type="button"
                           className={
-                            deliveryZone === zone.id
-                              ? 'delivery-zone-btn is-selected'
-                              : 'delivery-zone-btn'
+                            deliveryAddress === hint
+                              ? 'location-hint-chip is-selected'
+                              : 'location-hint-chip'
                           }
-                          aria-pressed={deliveryZone === zone.id}
                           onClick={() => {
-                            setDeliveryZone(zone.id)
-                            setEstimatedFee(zone.fee)
-                            setDistanceKm(null)
-                            setMatchedLocation(null)
-                            setEstimateNote(null)
+                            setDeliveryAddress(hint)
+                            const coords = QUICK_HINT_COORDS[hint]
+                            if (coords) {
+                              setPinnedLocation({
+                                lat: coords.lat,
+                                lng: coords.lng,
+                                address: hint,
+                                googleMapsUrl: `https://maps.google.com/?q=${coords.lat.toFixed(
+                                  5,
+                                )},${coords.lng.toFixed(5)}`,
+                              })
+                            }
                           }}
                         >
-                          <strong>{zone.label}</strong>
-                          <span>{formatPeso(zone.fee)}</span>
+                          {hint}
                         </button>
                       ))}
                     </div>
                   </div>
-                )}
+                  {showMapPicker && (
+                    <LocationMapPicker
+                      value={pinnedLocation}
+                      onSelect={(loc) => {
+                        setPinnedLocation(loc)
+                        if (loc.address) {
+                          setDeliveryAddress(loc.address)
+                        }
+                      }}
+                    />
+                  )}
+                  <small className="location-store-note">
+                    Kitchen point: {STORE_ORIGIN.address} · Click your home on the map to attach a Google Maps pin.
+                  </small>
+                </div>
 
                 <div className="checkout-payment-picker" role="group" aria-label="Payment method">
                   <span className="checkout-field-label">Payment method *</span>
@@ -1176,8 +1384,10 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                       <li key={entry.id}>
                         <div>
                           <strong>
-                            {entry.quantity > 1 ? `${entry.quantity}× ` : ''}Box #{idx + 1} ·{' '}
-                            {entry.eval.bundleTier} ({entry.size} pcs)
+                            {entry.quantity > 1 ? `${entry.quantity}× ` : ''}
+                            {entry.size === 1
+                              ? `Solo Cookie #${idx + 1}`
+                              : `Box #${idx + 1} · ${entry.eval.bundleTier} (${entry.size} pcs)`}
                           </strong>
                           <span>
                             {entry.eval.items
@@ -1192,23 +1402,27 @@ export function BoxBuilder({ products, presetRequest, addCookieRequest }: BoxBui
                         </strong>
                       </li>
                     ))}
+                    {tubEvaluations.map((tub) => (
+                      <li key={tub.id}>
+                        <div>
+                          <strong>
+                            {tub.quantity > 1 ? `${tub.quantity}× ` : ''}
+                            {tub.bite.name} Tub ({tub.bite.countLabel})
+                          </strong>
+                          <span>
+                            {tub.christmasTag
+                              ? `Includes Christmas gift tag (+₱ ${CHRISTMAS_TAG_PRICE}.00/tub)`
+                              : 'Standard tub'}
+                          </span>
+                        </div>
+                        <strong>{formatPeso(tub.lineTotal)}</strong>
+                      </li>
+                    ))}
                   </ul>
                   <div className="checkout-summary-fees">
                     <div>
-                      <span>Boxes subtotal</span>
-                      <span>{formatPeso(orderSubtotal)}</span>
-                    </div>
-                    <div>
-                      <span>
-                        {deliveryMode === 'pickup'
-                          ? 'Pickup (Kingsrow Subd.)'
-                          : distanceKm !== null
-                            ? `Delivery (~${distanceKm} km)`
-                            : `Delivery (${activeDeliveryZone.rangeLabel})`}
-                      </span>
-                      <span>
-                        {activeDeliveryFee === 0 ? 'Free' : formatPeso(activeDeliveryFee)}
-                      </span>
+                      <span>Location</span>
+                      <span>{deliveryAddress.trim() || 'Add your location'}</span>
                     </div>
                   </div>
                   <div className="checkout-summary-total">

@@ -7,7 +7,9 @@ import {
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
+  formatBoxLabel,
   formatPeso,
+  splitAddressAndMapUrl,
 } from '@/lib/bakery'
 
 type TrackedOrder = Pick<
@@ -16,6 +18,7 @@ type TrackedOrder = Pick<
   | 'createdAt'
   | 'customerName'
   | 'fulfillmentType'
+  | 'deliveryAddress'
   | 'deliveryDate'
   | 'boxes'
   | 'subtotal'
@@ -115,6 +118,24 @@ export function OrderTracker() {
                 {tracked.id} · {tracked.customerName}
               </strong>
               {tracked.deliveryDate && <span>Batch date: {tracked.deliveryDate}</span>}
+              {tracked.deliveryAddress &&
+                (() => {
+                  const parsed = splitAddressAndMapUrl(tracked.deliveryAddress)
+                  return (
+                    <span>
+                      Location: {parsed.addressText}
+                      {parsed.mapUrl && (
+                        <>
+                          {' '}
+                          ·{' '}
+                          <a href={parsed.mapUrl} target="_blank" rel="noreferrer">
+                            Google Maps Pin ↗
+                          </a>
+                        </>
+                      )}
+                    </span>
+                  )
+                })()}
             </div>
             <div className="tracker-badges">
               <span className={`status-pill payment-${tracked.paymentStatus}`}>
@@ -149,18 +170,15 @@ export function OrderTracker() {
             {tracked.boxes.map((box) => (
               <div key={box.id} className="tracker-box-line">
                 <strong>
-                  Box of {box.size} · {box.bundleName} ({formatPeso(box.bundlePrice)})
+                  {formatBoxLabel(box)} ({formatPeso(box.bundlePrice)})
                 </strong>
                 <span>{box.cookies.map((c) => `${c.quantity}× ${c.name}`).join(', ')}</span>
               </div>
             ))}
             <div className="tracker-total">
               <span>
-                Total ({PAYMENT_METHOD_LABELS[tracked.paymentMethod]}
-                {tracked.deliveryFee > 0
-                  ? ` · incl. ${formatPeso(tracked.deliveryFee)} delivery`
-                  : ''}
-                ): <strong>{formatPeso(tracked.totalAmount)}</strong>
+                Total ({PAYMENT_METHOD_LABELS[tracked.paymentMethod]}):{' '}
+                <strong>{formatPeso(tracked.totalAmount)}</strong>
               </span>
               {tracked.amountPaid > 0 && (
                 <span>Paid: {formatPeso(tracked.amountPaid)}</span>

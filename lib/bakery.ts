@@ -8,13 +8,34 @@ export type CookieProduct = {
   priceLabel: string
   category: CookieCategory
   image: string
+  boxImage?: string
   alt: string
   label: string
 }
 
-export type BoxSize = 4 | 6
+export type BiteTreat = {
+  id: string
+  name: string
+  note: string
+  unitPrice: number
+  priceLabel: string
+  countLabel: string
+  image: string
+  boxImage: string
+  alt: string
+  label: string
+}
 
-export type BundleTier = 'Classic Assorted' | 'Premium Assorted' | 'Soft Bakes Bundle'
+export type BoxSize = 1 | 4 | 6
+
+export type BundleTier =
+  | 'Solo Cookie'
+  | 'Classic Assorted'
+  | 'Premium Assorted'
+  | 'Soft Bakes Bundle'
+  | 'Snackable Bite Tub'
+
+export type CookieBundleTier = 'Classic Assorted' | 'Premium Assorted' | 'Soft Bakes Bundle'
 
 export type BoxSlotEvaluation = {
   size: BoxSize
@@ -119,6 +140,7 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 60',
     category: 'classic',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-D67JPXwwMak8OmDrkWIiNU4Apqy8aE.png',
+    boxImage: '/bakes/The Classic Crumble.jpg',
     alt: 'Golden chocolate chip cookie with a soft, chewy center',
     label: 'THE CLASSIC',
   },
@@ -130,6 +152,7 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 60',
     category: 'classic',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-HjgOt6qpTRpom04Yn0XZI1XAL2XLPW.png',
+    boxImage: '/bakes/Brown Butter noir.jpg',
     alt: 'Brown butter chocolate cookie with generous chocolate chunks',
     label: 'A LITTLE DECADENT',
   },
@@ -141,6 +164,7 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 60',
     category: 'classic',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-KMEOZYJ6L6dknM4MDtGznIj2SbCNtI.png',
+    boxImage: '/bakes/Midnight Double.jpg',
     alt: 'Deep chocolate double chocolate chip cookie',
     label: 'CHOCOLATE LOVERS',
   },
@@ -152,6 +176,7 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 70',
     category: 'premium',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-Dn76MgLILKTmhbyRRnm9eFdNn9EFMW.png',
+    boxImage: '/bakes/Crimson Kiss.jpg',
     alt: 'Red velvet cheesecake cookie topped with cream cheese frosting',
     label: 'PREMIUM FAVORITE',
   },
@@ -163,6 +188,7 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 70',
     category: 'premium',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-ia26S6vrmferzI8epGCFDDWs32HXnB.png',
+    boxImage: '/bakes/Campire Dream.jpg',
     alt: 'Golden s’mores cookie with toasted marshmallow and melted chocolate',
     label: 'A LITTLE NOSTALGIA',
   },
@@ -174,15 +200,94 @@ export const PRODUCTS: CookieProduct[] = [
     priceLabel: '₱ 70',
     category: 'premium',
     image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-U64sKxn8zmCbNMPGpsuW8LuqvRW5W7.png',
+    boxImage: '/bakes/Matcha Berry Bliss.jpg',
     alt: 'Matcha cookie topped with a swirl of pink strawberry frosting',
     label: 'A SOFT SPOT FOR MATCHA',
   },
 ]
 
-export const BUNDLE_PRICING: Record<BundleTier, Record<BoxSize, number>> = {
+export const CHRISTMAS_TAG_PRICE = 2
+
+export const BITE_TREATS: BiteTreat[] = [
+  {
+    id: 'lil-fudgies',
+    name: "Lil’ Fudgies",
+    note: 'Rich, fudgy, and deeply chocolatey with a delicate crackly top.',
+    unitPrice: 139,
+    priceLabel: '₱ 139.00/tub',
+    countLabel: '16 brownie bites',
+    image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-uIDx8b4TX9seozLCmsTP5T0g2Kl6xt.png',
+    boxImage: "/bakes/Lil' Fudgies.jpg",
+    alt: 'Rich classic chocolate brownie bites',
+    label: 'BROWNIE BITES',
+  },
+  {
+    id: 'shreks-bites',
+    name: "Shrek’s Bites",
+    note: 'Earthy matcha and creamy white chocolate in a soft, fudgy bite.',
+    unitPrice: 159,
+    priceLabel: '₱ 159.00/tub',
+    countLabel: '16 matcha bar-bites',
+    image: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-wJMJ34eT1U6XM6aJZ9qHfPk7u7HDGZ.png',
+    boxImage: "/bakes/Shrek's Bite.jpg",
+    alt: 'Fresh matcha bar bites with white chocolate chips',
+    label: 'MATCHA BITES',
+  },
+]
+
+export const LOCATION_QUICK_HINTS: string[] = [
+  'Kingsrow Subd., San Pablo City',
+  'Brgy. San Rafael, San Pablo City',
+  'San Pablo City Proper',
+  'Brgy. Del Remedio, San Pablo City',
+  'Sampaloc Lake / Lakeshore',
+  'Pickup — Kingsrow, San Pablo',
+]
+
+export const BUNDLE_PRICING: Record<CookieBundleTier, Record<4 | 6, number>> = {
   'Classic Assorted': { 4: 199, 6: 289 },
   'Soft Bakes Bundle': { 4: 219, 6: 319 },
   'Premium Assorted': { 4: 239, 6: 349 },
+}
+
+export function findBiteTreat(idOrName: string): BiteTreat | undefined {
+  const norm = idOrName.trim().toLowerCase().replace(/[’']/g, "'")
+  return BITE_TREATS.find(
+    (b) => b.id === norm || b.name.toLowerCase().replace(/[’']/g, "'") === norm,
+  )
+}
+
+export const QUICK_HINT_COORDS: Record<string, { lat: number; lng: number }> = {
+  'Kingsrow Subd., San Pablo City': { lat: 14.0725, lng: 121.3228 },
+  'Brgy. San Rafael, San Pablo City': { lat: 14.0631, lng: 121.3125 },
+  'San Pablo City Proper': { lat: 14.0684, lng: 121.3256 },
+  'Brgy. Del Remedio, San Pablo City': { lat: 14.0792, lng: 121.3114 },
+  'Sampaloc Lake / Lakeshore': { lat: 14.0764, lng: 121.3312 },
+  'Pickup — Kingsrow, San Pablo': { lat: 14.0725, lng: 121.3228 },
+}
+
+export function splitAddressAndMapUrl(raw?: string | null): {
+  addressText: string
+  mapUrl: string | null
+} {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return { addressText: '', mapUrl: null }
+  const match = /\((?:Pin:\s*)?(https:\/\/(?:maps\.google\.com|www\.google\.com\/maps)[^)\s]+)\)\s*$/i.exec(
+    trimmed,
+  )
+  if (!match) {
+    return { addressText: trimmed, mapUrl: null }
+  }
+  return {
+    addressText: trimmed.slice(0, match.index).trim(),
+    mapUrl: match[1],
+  }
+}
+
+export function formatBoxLabel(box: Pick<OrderBox, 'size' | 'bundleName'>): string {
+  if (box.bundleName === 'Snackable Bite Tub') return 'Snackable Bite Tub'
+  if (box.bundleName === 'Solo Cookie' || box.size === 1) return 'Solo Cookie (1 pc)'
+  return `Box of ${box.size} · ${box.bundleName}`
 }
 
 export function findProductByName(name: string): CookieProduct | undefined {
@@ -190,7 +295,7 @@ export function findProductByName(name: string): CookieProduct | undefined {
 }
 
 /**
- * Evaluates a box's selected cookie slots (allowing repeat flavors up to `size`)
+ * Evaluates a box's selected cookie slots (allowing solo 1-pc orders or repeat flavors up to `size`)
  * and determines the matching bundle tier, official bundle price, and savings.
  */
 export function evaluateBox(size: BoxSize, selectedNames: string[]): BoxSlotEvaluation {
@@ -227,17 +332,24 @@ export function evaluateBox(size: BoxSize, selectedNames: string[]): BoxSlotEval
   const isComplete = filledCount === size
 
   let bundleTier: BundleTier | null = null
+  let bundlePrice: number | null = null
   if (filledCount > 0) {
-    if (classicCount > 0 && premiumCount === 0) {
-      bundleTier = 'Classic Assorted'
-    } else if (premiumCount > 0 && classicCount === 0) {
-      bundleTier = 'Premium Assorted'
+    if (size === 1) {
+      bundleTier = 'Solo Cookie'
+      if (isComplete) bundlePrice = menuTotal
     } else {
-      bundleTier = 'Soft Bakes Bundle'
+      const cookieTier: CookieBundleTier =
+        classicCount > 0 && premiumCount === 0
+          ? 'Classic Assorted'
+          : premiumCount > 0 && classicCount === 0
+            ? 'Premium Assorted'
+            : 'Soft Bakes Bundle'
+      bundleTier = cookieTier
+      if (isComplete) {
+        bundlePrice = BUNDLE_PRICING[cookieTier][size]
+      }
     }
   }
-
-  const bundlePrice = isComplete && bundleTier ? BUNDLE_PRICING[bundleTier][size] : null
   const savings = bundlePrice !== null ? Math.max(0, menuTotal - bundlePrice) : 0
 
   return {
@@ -254,9 +366,13 @@ export function evaluateBox(size: BoxSize, selectedNames: string[]): BoxSlotEval
   }
 }
 
-export function getPresetSlots(tier: BundleTier, size: BoxSize): string[] {
+export function getPresetSlots(tier: CookieBundleTier, size: 1 | 4 | 6): string[] {
   const classics = PRODUCTS.filter((p) => p.category === 'classic').map((p) => p.name)
   const premiums = PRODUCTS.filter((p) => p.category === 'premium').map((p) => p.name)
+
+  if (size === 1) {
+    return tier === 'Premium Assorted' ? [premiums[0]] : [classics[0]]
+  }
 
   if (tier === 'Classic Assorted') {
     return size === 4

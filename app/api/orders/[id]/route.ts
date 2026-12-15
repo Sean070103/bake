@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isAdminAuthorized } from '@/lib/admin-auth'
 import { deleteOrder, updateOrder, type UpdateOrderInput } from '@/lib/orders-store'
 
 export const dynamic = 'force-dynamic'
@@ -7,6 +8,9 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!(await isAdminAuthorized())) {
+    return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 })
+  }
   try {
     const { id } = await context.params
     const body = (await request.json()) as UpdateOrderInput
@@ -25,6 +29,9 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (!(await isAdminAuthorized())) {
+    return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 })
+  }
   try {
     const { id } = await context.params
     const deleted = await deleteOrder(id)

@@ -12,6 +12,8 @@ import {
   CreditCard,
   Download,
   Eye,
+  Lock,
+  LogOut,
   Minus,
   Package,
   Plus,
@@ -24,21 +26,20 @@ import {
 } from 'lucide-react'
 import {
   type BoxSize,
-  type DeliveryZoneId,
   type Order,
   type OrderStatus,
   type PaymentMethod,
   type PaymentStatus,
-  DELIVERY_ZONES,
   NEXT_ORDER_STATUS,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   PRODUCTS,
   evaluateBox,
+  formatBoxLabel,
   formatPeso,
-  getDeliveryZone,
   getPresetSlots,
+  splitAddressAndMapUrl,
 } from '@/lib/bakery'
 import type { DashboardMetrics } from '@/lib/orders-store'
 
@@ -68,6 +69,11 @@ export function AdminDashboard() {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [authRequired, setAuthRequired] = useState(false)
+  const [passcodeEnabled, setPasscodeEnabled] = useState(false)
+  const [passcodeInput, setPasscodeInput] = useState('')
+  const [passcodeError, setPasscodeError] = useState<string | null>(null)
+  const [unlocking, setUnlocking] = useState(false)
 
   const [activeTab, setActiveTab] = useState<TabId>('orders')
   const [searchQuery, setSearchQuery] = useState('')
@@ -82,21 +88,18 @@ export function AdminDashboard() {
   const [editPaymentMethod, setEditPaymentMethod] = useState<PaymentMethod>('gcash')
   const [editAmountPaid, setEditAmountPaid] = useState<string>('0')
   const [editPaymentReference, setEditPaymentReference] = useState<string>('')
-  const [editDeliveryZone, setEditDeliveryZone] = useState<DeliveryZoneId>('pickup')
-  const [editDeliveryFee, setEditDeliveryFee] = useState<string>('0')
   const [editDeliveryAddress, setEditDeliveryAddress] = useState<string>('')
   const [editDeliveryDate, setEditDeliveryDate] = useState<string>('')
   const [editNotes, setEditNotes] = useState<string>('')
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [drawerError, setDrawerError] = useState<string | null>(null)
+  const [saveBanner, setSaveBanner] = useState<string | null>(null)
 
   const [showNewOrderModal, setShowNewOrderModal] = useState(false)
   const [newCustomerName, setNewCustomerName] = useState('')
   const [newContact, setNewContact] = useState('')
   const [newDeliveryDate, setNewDeliveryDate] = useState('')
-  const [newDeliveryZone, setNewDeliveryZone] = useState<DeliveryZoneId>('pickup')
-  const [newDeliveryFee, setNewDeliveryFee] = useState<string>('0')
   const [newDeliveryAddress, setNewDeliveryAddress] = useState('')
-  const [newDistanceKm, setNewDistanceKm] = useState<number | null>(null)
   const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>('gcash')
   const [newPaymentStatus, setNewPaymentStatus] = useState<PaymentStatus>('unpaid')
   const [newPaymentRef, setNewPaymentRef] = useState('')
@@ -113,11 +116,33 @@ export function AdminDashboard() {
     setLoading(true)
     setError(null)
     try {
+      const sessionRes = await fetch('/api/admin/session', { cache: 'no-store' })
+      if (sessionRes.ok) {
+        const s = (await sessionRes.json()) as {
+          authorized?: boolean
+          passcodeEnabled?: boolean
+        }
+        setPasscodeEnabled(Boolean(s.passcodeEnabled))
+        if (!s.authorized) {
+          setAuthRequired(true)
+          setOrders([])
+          setMetrics(null)
+          return
+        }
+      }
+
       const response = await fetch('/api/orders', { cache: 'no-store' })
       const data = await response.json()
+      if (response.status === 401) {
+        setAuthRequired(true)
+        setOrders([])
+        setMetrics(null)
+        return
+      }
       if (!response.ok) {
         throw new Error(data.error || 'Failed to load orders')
       }
+      setAuthRequired(false)
       setOrders(data.orders as Order[])
       setMetrics(data.metrics as DashboardMetrics)
     } catch (err) {
@@ -126,6 +151,37 @@ export function AdminDashboard() {
       setLoading(false)
     }
   }, [])
+
+  async function handleUnlockAdmin(e: React.FormEvent) {
+    e.preventDefault()
+    setUnlocking(true)
+    setPasscodeError(null)
+    try {
+      const res = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: passcodeInput }),
+      })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) {
+        throw new Error(data.error || 'Incorrect passcode.')
+      }
+      setPasscodeInput('')
+      setAuthRequired(false)
+      await loadOrders()
+    } catch (err) {
+      setPasscodeError(err instanceof Error ? err.message : 'Sign-in failed.')
+    } finally {
+      setUnlocking(false)
+    }
+  }
+
+  async function handleLockAdmin() {
+    await fetch('/api/admin/session', { method: 'DELETE' })
+    setAuthRequired(true)
+    setOrders([])
+    setMetrics(null)
+  }
 
   useEffect(() => {
     void loadOrders()
@@ -143,13 +199,12 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (!selectedOrder) return
+    setDrawerError(null)
     setEditOrderStatus(selectedOrder.orderStatus)
     setEditPaymentStatus(selectedOrder.paymentStatus)
     setEditPaymentMethod(selectedOrder.paymentMethod)
     setEditAmountPaid(String(selectedOrder.amountPaid))
     setEditPaymentReference(selectedOrder.paymentReference)
-    setEditDeliveryZone(selectedOrder.deliveryZone ?? 'pickup')
-    setEditDeliveryFee(String(selectedOrder.deliveryFee))
     setEditDeliveryAddress(selectedOrder.deliveryAddress)
     setEditDeliveryDate(selectedOrder.deliveryDate)
     setEditNotes(selectedOrder.notes)
@@ -173,9 +228,10 @@ export function AdminDashboard() {
     })
   }, [orders, searchQuery, orderStatusFilter, paymentStatusFilter])
 
-  async function patchOrder(id: string, payload: Record<string, unknown>) {
+  async function patchOrder(id: string, payload: Record<string, unknown>): Promise<boolean> {
     setSavingId(id)
     setError(null)
+    setDrawerError(null)
     try {
       const response = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
         method: 'PATCH',
@@ -187,8 +243,12 @@ export function AdminDashboard() {
         throw new Error(data.error || 'Failed to update order')
       }
       await loadOrders()
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Update failed')
+      const msg = err instanceof Error ? err.message : 'Update failed'
+      setError(msg)
+      setDrawerError(msg)
+      return false
     } finally {
       setSavingId(null)
     }
@@ -197,18 +257,23 @@ export function AdminDashboard() {
   async function handleSaveInspector(e: React.FormEvent) {
     e.preventDefault()
     if (!selectedOrder) return
-    await patchOrder(selectedOrder.id, {
+    const ok = await patchOrder(selectedOrder.id, {
       orderStatus: editOrderStatus,
       paymentStatus: editPaymentStatus,
       paymentMethod: editPaymentMethod,
       amountPaid: Number(editAmountPaid) || 0,
       paymentReference: editPaymentReference,
-      deliveryZone: editDeliveryZone,
-      deliveryFee: Number(editDeliveryFee) || 0,
       deliveryAddress: editDeliveryAddress,
       deliveryDate: editDeliveryDate,
       notes: editNotes,
     })
+    if (ok) {
+      setSaveBanner(`Order ${selectedOrder.id} saved.`)
+      setSelectedOrderId(null)
+      window.setTimeout(() => {
+        setSaveBanner((prev) => (prev === `Order ${selectedOrder.id} saved.` ? null : prev))
+      }, 3200)
+    }
   }
 
   async function handleQuickMarkPaid(order: Order) {
@@ -253,9 +318,7 @@ export function AdminDashboard() {
       'Customer',
       'Contact',
       'Preferred Date',
-      'Delivery Zone',
-      'Delivery Fee',
-      'Delivery Address',
+      'Location / Address',
       'Boxes',
       'Total Amount',
       'Amount Paid',
@@ -272,8 +335,6 @@ export function AdminDashboard() {
       order.customerName,
       order.contact,
       order.deliveryDate,
-      getDeliveryZone(order.deliveryZone).label,
-      order.deliveryFee,
       order.deliveryAddress,
       order.boxes.map((b) => `Box of ${b.size} (${b.bundleName})`).join(' | '),
       order.totalAmount,
@@ -336,9 +397,7 @@ export function AdminDashboard() {
           customerName: newCustomerName,
           contact: newContact,
           deliveryDate: newDeliveryDate,
-          deliveryZone: newDeliveryZone,
-          distanceKm: newDistanceKm,
-          deliveryFee: Number(newDeliveryFee) || 0,
+          deliveryFee: 0,
           deliveryAddress: newDeliveryAddress,
           paymentMethod: newPaymentMethod,
           paymentStatus: newPaymentStatus,
@@ -355,10 +414,7 @@ export function AdminDashboard() {
       setNewCustomerName('')
       setNewContact('')
       setNewDeliveryDate('')
-      setNewDeliveryZone('pickup')
-      setNewDeliveryFee('0')
       setNewDeliveryAddress('')
-      setNewDistanceKm(null)
       setNewPaymentRef('')
       setNewNotes('')
       setNewBoxSlots(getPresetSlots('Soft Bakes Bundle', 4))
@@ -383,6 +439,54 @@ export function AdminDashboard() {
     [orders],
   )
 
+  if (authRequired) {
+    return (
+      <div className="sb-admin sb-admin-auth-wrap">
+        <div className="sb-card sb-admin-auth-card">
+          <div className="sb-admin-auth-icon">
+            <Lock aria-hidden="true" />
+          </div>
+          <span className="sb-eyebrow">Soft Bakes Kitchen · Restricted</span>
+          <h2>Admin Sign In</h2>
+          <p className="sb-sub">
+            Enter your admin passcode to view customer orders, locations, and GCash receipts.
+          </p>
+          {passcodeError && (
+            <p className="sb-alert" role="alert">
+              {passcodeError}
+            </p>
+          )}
+          <form className="sb-form" onSubmit={handleUnlockAdmin}>
+            <label className="sb-field-full">
+              <span>Admin Passcode</span>
+              <input
+                type="password"
+                required
+                autoFocus
+                placeholder="Enter passcode"
+                value={passcodeInput}
+                onChange={(e) => setPasscodeInput(e.target.value)}
+              />
+            </label>
+            <div className="sb-inspector-actions">
+              <button
+                type="submit"
+                className="sb-pill-btn is-primary"
+                disabled={unlocking || !passcodeInput.trim()}
+              >
+                {unlocking ? 'Checking...' : 'Unlock dashboard'}
+              </button>
+              <Link href="/" className="sb-pill-btn">
+                <ArrowLeft aria-hidden="true" />
+                <span>Storefront</span>
+              </Link>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="sb-admin">
       <header className="sb-admin-header">
@@ -400,6 +504,16 @@ export function AdminDashboard() {
               <ArrowLeft aria-hidden="true" />
               <span>Storefront</span>
             </Link>
+            {passcodeEnabled && (
+              <button
+                type="button"
+                className="sb-pill-btn"
+                onClick={() => void handleLockAdmin()}
+              >
+                <LogOut aria-hidden="true" />
+                <span>Lock</span>
+              </button>
+            )}
             <button
               type="button"
               className="sb-pill-btn"
@@ -435,6 +549,17 @@ export function AdminDashboard() {
           <div className="sb-error-banner" role="alert">
             <span>{error}</span>
             <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {saveBanner && (
+          <div className="sb-save-banner" role="status">
+            <span>
+              <Check aria-hidden="true" /> {saveBanner}
+            </span>
+            <button type="button" onClick={() => setSaveBanner(null)} aria-label="Dismiss notice">
               <X aria-hidden="true" />
             </button>
           </div>
@@ -576,139 +701,169 @@ export function AdminDashboard() {
               </div>
             </div>
 
-            <div className={selectedOrder ? 'sb-split is-open' : 'sb-split'}>
+            {loading && orders.length === 0 ? (
               <div className="sb-card">
-                {loading && orders.length === 0 ? (
-                  <p className="sb-empty">Loading orders...</p>
-                ) : filteredOrders.length === 0 ? (
-                  <div className="sb-empty">
-                    <strong>No orders yet</strong>
-                    <p>
-                      Orders placed from the storefront Box Builder or logged manually will appear
-                      here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="sb-table-wrap">
-                    <table className="sb-table">
-                      <thead>
-                        <tr>
-                          <th>Order</th>
-                          <th>Customer</th>
-                          <th>Boxes</th>
-                          <th>Total</th>
-                          <th>Receipt</th>
-                          <th>Payment</th>
-                          <th>Status</th>
-                          <th className="text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredOrders.map((order) => {
-                          const nextStatus = NEXT_ORDER_STATUS[order.orderStatus]
-                          return (
-                            <tr
-                              key={order.id}
-                              className={selectedOrderId === order.id ? 'is-selected' : ''}
-                              onClick={() => setSelectedOrderId(order.id)}
-                            >
-                              <td>
-                                <strong className="sb-order-id">{order.id}</strong>
-                                <span className="sb-sub">{formatShortDate(order.createdAt)}</span>
-                                {order.deliveryDate && (
-                                  <span className="sb-sub">For {order.deliveryDate}</span>
-                                )}
-                              </td>
-                              <td>
-                                <strong>{order.customerName}</strong>
-                                <span className="sb-sub">{order.contact}</span>
-                              </td>
-                              <td>
-                                {order.boxes.map((b) => (
-                                  <div key={b.id} className="sb-box-line">
-                                    Box of {b.size} · {b.bundleName}
-                                  </div>
-                                ))}
-                              </td>
-                              <td>
-                                <strong>{formatPeso(order.totalAmount)}</strong>
-                                <span className="sb-sub">
-                                  {PAYMENT_METHOD_LABELS[order.paymentMethod]}
-                                  {order.deliveryFee > 0
-                                    ? ` · +₱${order.deliveryFee} del.`
-                                    : ' · Pickup'}
-                                </span>
-                              </td>
-                              <td onClick={(e) => e.stopPropagation()}>
-                                {order.paymentReceiptUrl ? (
-                                  <button
-                                    type="button"
-                                    className="sb-receipt-btn"
-                                    onClick={() => setReceiptModalOrderId(order.id)}
-                                  >
-                                    <Eye aria-hidden="true" /> Check
-                                  </button>
-                                ) : (
-                                  <span className="sb-sub">—</span>
-                                )}
-                              </td>
-                              <td>
-                                <span className={`sb-pill payment-${order.paymentStatus}`}>
-                                  {PAYMENT_STATUS_LABELS[order.paymentStatus]}
-                                </span>
-                                {order.paymentReference && (
-                                  <span className="sb-sub">Ref: {order.paymentReference}</span>
-                                )}
-                              </td>
-                              <td>
-                                <span className={`sb-pill order-${order.orderStatus}`}>
-                                  {ORDER_STATUS_LABELS[order.orderStatus]}
-                                </span>
-                              </td>
-                              <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                                <div className="sb-row-actions">
-                                  {order.paymentStatus !== 'paid' &&
-                                    order.orderStatus !== 'cancelled' && (
-                                      <button
-                                        type="button"
-                                        className="sb-action-btn is-paid"
-                                        disabled={savingId === order.id}
-                                        onClick={() => void handleQuickMarkPaid(order)}
-                                      >
-                                        <BadgeCheck aria-hidden="true" /> Paid
-                                      </button>
-                                    )}
-                                  {nextStatus && (
-                                    <button
-                                      type="button"
-                                      className="sb-action-btn"
-                                      disabled={savingId === order.id}
-                                      onClick={() => void handleAdvanceStatus(order)}
-                                    >
-                                      {ORDER_STATUS_LABELS[nextStatus]}
-                                      <ArrowRight aria-hidden="true" />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="sb-action-btn"
-                                    onClick={() => setSelectedOrderId(order.id)}
-                                  >
-                                    Edit
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <p className="sb-empty">Loading orders...</p>
               </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="sb-card sb-empty">
+                <strong>No orders yet</strong>
+                <p>
+                  Orders placed from the storefront Box Builder or logged manually will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="sb-order-cards">
+                {filteredOrders.map((order) => {
+                  const nextStatus = NEXT_ORDER_STATUS[order.orderStatus]
+                  const parsedLocation = splitAddressAndMapUrl(order.deliveryAddress)
+                  return (
+                    <article
+                      key={order.id}
+                      className={
+                        selectedOrderId === order.id ? 'sb-order-card is-selected' : 'sb-order-card'
+                      }
+                      onClick={() => setSelectedOrderId(order.id)}
+                    >
+                      <header className="sb-order-card-head">
+                        <div className="sb-order-card-id">
+                          <span className="sb-order-id-badge">{order.id}</span>
+                          <span className="sb-order-time">{formatShortDate(order.createdAt)}</span>
+                          {order.deliveryDate && (
+                            <span className="sb-batch-pill">Batch: {order.deliveryDate}</span>
+                          )}
+                        </div>
 
-              {selectedOrder && (
-                <aside className="sb-card sb-inspector" aria-label={`Order ${selectedOrder.id}`}>
+                        <div
+                          className="sb-order-card-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className={`sb-pill payment-${order.paymentStatus}`}>
+                            {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+                          </span>
+                          <span className={`sb-pill order-${order.orderStatus}`}>
+                            {ORDER_STATUS_LABELS[order.orderStatus]}
+                          </span>
+                          {order.paymentReceiptUrl && (
+                            <button
+                              type="button"
+                              className="sb-receipt-btn"
+                              onClick={() => setReceiptModalOrderId(order.id)}
+                            >
+                              <Eye aria-hidden="true" /> Receipt
+                            </button>
+                          )}
+                          {order.paymentStatus !== 'paid' && order.orderStatus !== 'cancelled' && (
+                            <button
+                              type="button"
+                              className="sb-action-btn is-paid"
+                              disabled={savingId === order.id}
+                              onClick={() => void handleQuickMarkPaid(order)}
+                            >
+                              <BadgeCheck aria-hidden="true" /> Mark Paid
+                            </button>
+                          )}
+                          {nextStatus && (
+                            <button
+                              type="button"
+                              className="sb-action-btn"
+                              disabled={savingId === order.id}
+                              onClick={() => void handleAdvanceStatus(order)}
+                            >
+                              {ORDER_STATUS_LABELS[nextStatus]}
+                              <ArrowRight aria-hidden="true" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="sb-action-btn"
+                            onClick={() => setSelectedOrderId(order.id)}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </header>
+
+                      <div className="sb-order-card-grid">
+                        <div className="sb-order-col">
+                          <span className="sb-col-label">Customer &amp; Location</span>
+                          <strong className="sb-customer-name">{order.customerName}</strong>
+                          <span className="sb-customer-contact">{order.contact}</span>
+                          {parsedLocation.addressText && (
+                            <p className="sb-customer-address">{parsedLocation.addressText}</p>
+                          )}
+                          {parsedLocation.mapUrl && (
+                            <a
+                              href={parsedLocation.mapUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="sb-map-chip"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              Open Google Maps Pin ↗
+                            </a>
+                          )}
+                        </div>
+
+                        <div className="sb-order-col">
+                          <span className="sb-col-label">
+                            Order Items ({order.boxes.length})
+                          </span>
+                          <div className="sb-card-boxes-list">
+                            {order.boxes.map((b) => (
+                              <div key={b.id} className="sb-card-box-item">
+                                <div className="sb-card-box-title">
+                                  <strong>{formatBoxLabel(b)}</strong>
+                                  <span>{formatPeso(b.bundlePrice)}</span>
+                                </div>
+                                <div className="sb-flavor-chips">
+                                  {b.cookies.map((c, idx) => (
+                                    <span key={`${b.id}-${c.name}-${idx}`} className="sb-flavor-chip">
+                                      {c.quantity}× {c.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {order.notes && (
+                            <p className="sb-order-note-tag">Note: {order.notes}</p>
+                          )}
+                        </div>
+
+                        <div className="sb-order-col sb-order-pay-col">
+                          <span className="sb-col-label">Payment Summary</span>
+                          <strong className="sb-order-total-big">
+                            {formatPeso(order.totalAmount)}
+                          </strong>
+                          <span className="sb-pay-method-tag">
+                            {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                          </span>
+                          {order.paymentReference && (
+                            <span className="sb-ref-label">Ref: {order.paymentReference}</span>
+                          )}
+                          {order.amountPaid > 0 && (
+                            <span className="sb-paid-label">
+                              Paid: {formatPeso(order.amountPaid)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+
+            {selectedOrder && (
+              <div
+                className="sb-drawer-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Order ${selectedOrder.id} details`}
+                onClick={() => setSelectedOrderId(null)}
+              >
+                <aside className="sb-drawer" onClick={(e) => e.stopPropagation()}>
                   <div className="sb-inspector-head">
                     <div>
                       <span className="sb-eyebrow">Order Details</span>
@@ -726,18 +881,31 @@ export function AdminDashboard() {
                   </div>
 
                   <div className="sb-inspector-block">
-                    <h4>Customer &amp; Delivery</h4>
+                    <h4>Customer &amp; Location</h4>
                     <p>
                       <strong>{selectedOrder.customerName}</strong> · {selectedOrder.contact}
                     </p>
-                    <p className="sb-sub">
-                      {selectedOrder.deliveryFee > 0
-                        ? `Delivery (${getDeliveryZone(selectedOrder.deliveryZone).rangeLabel}${selectedOrder.distanceKm ? ` · ~${selectedOrder.distanceKm} km` : ''}) · ${formatPeso(selectedOrder.deliveryFee)}`
-                        : 'Pickup (Kingsrow Subd., San Pablo City)'}
-                    </p>
-                    {selectedOrder.deliveryAddress && (
-                      <p className="sb-sub">Address: {selectedOrder.deliveryAddress}</p>
-                    )}
+                    {(() => {
+                      const parsed = splitAddressAndMapUrl(selectedOrder.deliveryAddress)
+                      return (
+                        <p className="sb-sub">
+                          Location: {parsed.addressText || 'Not specified'}
+                          {parsed.mapUrl && (
+                            <>
+                              {' '}
+                              <a
+                                href={parsed.mapUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="sb-inline-map-link"
+                              >
+                                Open in Google Maps ↗
+                              </a>
+                            </>
+                          )}
+                        </p>
+                      )
+                    })()}
                     {selectedOrder.deliveryDate && (
                       <p className="sb-sub">Preferred date: {selectedOrder.deliveryDate}</p>
                     )}
@@ -796,7 +964,7 @@ export function AdminDashboard() {
                       <div key={box.id} className="sb-box-card">
                         <div className="sb-box-card-head">
                           <strong>
-                            Box #{index + 1} · {box.bundleName} ({box.size} pcs)
+                            #{index + 1} · {formatBoxLabel(box)}
                           </strong>
                           <span>{formatPeso(box.bundlePrice)}</span>
                         </div>
@@ -827,7 +995,15 @@ export function AdminDashboard() {
                         <span>Payment Status</span>
                         <select
                           value={editPaymentStatus}
-                          onChange={(e) => setEditPaymentStatus(e.target.value as PaymentStatus)}
+                          onChange={(e) => {
+                            const nextPay = e.target.value as PaymentStatus
+                            setEditPaymentStatus(nextPay)
+                            if (nextPay === 'paid' && (Number(editAmountPaid) || 0) === 0) {
+                              setEditAmountPaid(String(selectedOrder.totalAmount))
+                            } else if (nextPay === 'unpaid' || nextPay === 'refunded') {
+                              setEditAmountPaid('0')
+                            }
+                          }}
                         >
                           {Object.entries(PAYMENT_STATUS_LABELS).map(([key, label]) => (
                             <option key={key} value={key}>
@@ -862,34 +1038,6 @@ export function AdminDashboard() {
                       </label>
 
                       <label>
-                        <span>Delivery Distance</span>
-                        <select
-                          value={editDeliveryZone}
-                          onChange={(e) => {
-                            const nextZone = e.target.value as DeliveryZoneId
-                            setEditDeliveryZone(nextZone)
-                            setEditDeliveryFee(String(getDeliveryZone(nextZone).fee))
-                          }}
-                        >
-                          {DELIVERY_ZONES.map((z) => (
-                            <option key={z.id} value={z.id}>
-                              {z.label} ({z.fee === 0 ? 'Free' : formatPeso(z.fee)})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label>
-                        <span>Delivery Fee (₱)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={editDeliveryFee}
-                          onChange={(e) => setEditDeliveryFee(e.target.value)}
-                        />
-                      </label>
-
-                      <label>
                         <span>Preferred Date</span>
                         <input
                           type="date"
@@ -908,16 +1056,15 @@ export function AdminDashboard() {
                       </label>
                     </div>
 
-                    {editDeliveryZone !== 'pickup' && (
-                      <label className="sb-field-full">
-                        <span>Delivery Address</span>
-                        <input
-                          type="text"
-                          value={editDeliveryAddress}
-                          onChange={(e) => setEditDeliveryAddress(e.target.value)}
-                        />
-                      </label>
-                    )}
+                    <label className="sb-field-full">
+                      <span>Customer Location / Address</span>
+                      <input
+                        type="text"
+                        placeholder="Brgy. / Street / Pickup"
+                        value={editDeliveryAddress}
+                        onChange={(e) => setEditDeliveryAddress(e.target.value)}
+                      />
+                    </label>
 
                     <label className="sb-field-full">
                       <span>Notes</span>
@@ -927,6 +1074,12 @@ export function AdminDashboard() {
                         onChange={(e) => setEditNotes(e.target.value)}
                       />
                     </label>
+
+                    {drawerError && (
+                      <div className="sb-alert" role="alert">
+                        <span>{drawerError}</span>
+                      </div>
+                    )}
 
                     <div className="sb-inspector-actions">
                       <button
@@ -949,8 +1102,8 @@ export function AdminDashboard() {
                     </div>
                   </form>
                 </aside>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -1232,47 +1385,15 @@ export function AdminDashboard() {
                   />
                 </label>
                 <label>
-                  <span>Delivery Distance</span>
-                  <select
-                    value={newDeliveryZone}
-                    onChange={(e) => {
-                      const z = e.target.value as DeliveryZoneId
-                      setNewDeliveryZone(z)
-                      setNewDeliveryFee(String(getDeliveryZone(z).fee))
-                      setNewDistanceKm(null)
-                    }}
-                  >
-                    {DELIVERY_ZONES.map((z) => (
-                      <option key={z.id} value={z.id}>
-                        {z.label} ({z.fee === 0 ? 'Free' : formatPeso(z.fee)})
-                      </option>
-                    ))}
-                  </select>
+                  <span>Customer Location / Address</span>
+                  <input
+                    type="text"
+                    placeholder="Brgy. / City or Pickup"
+                    value={newDeliveryAddress}
+                    onChange={(e) => setNewDeliveryAddress(e.target.value)}
+                  />
                 </label>
               </div>
-
-              {newDeliveryZone !== 'pickup' && (
-                <div className="sb-form-grid">
-                  <label>
-                    <span>Delivery Address</span>
-                    <input
-                      type="text"
-                      placeholder="Brgy. / City"
-                      value={newDeliveryAddress}
-                      onChange={(e) => setNewDeliveryAddress(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    <span>Delivery Fee (₱)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={newDeliveryFee}
-                      onChange={(e) => setNewDeliveryFee(e.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
 
               <div className="manual-box-builder">
                 <div className="manual-box-header">
@@ -1280,6 +1401,13 @@ export function AdminDashboard() {
                     Box ({newBoxSlots.length} / {newBoxSize} cookies)
                   </strong>
                   <div className="manual-box-size-btns">
+                    <button
+                      type="button"
+                      className={newBoxSize === 1 ? 'preset-chip is-selected' : 'preset-chip'}
+                      onClick={() => handleNewBoxSizeChange(1)}
+                    >
+                      Solo (1)
+                    </button>
                     <button
                       type="button"
                       className={newBoxSize === 4 ? 'preset-chip is-selected' : 'preset-chip'}
@@ -1359,9 +1487,7 @@ export function AdminDashboard() {
                     </div>
                     <strong>
                       {newBoxEval.bundlePrice !== null
-                        ? formatPeso(
-                            newBoxEval.bundlePrice * newBoxQty + (Number(newDeliveryFee) || 0),
-                          )
+                        ? formatPeso(newBoxEval.bundlePrice * newBoxQty)
                         : `${newBoxSize - newBoxSlots.length} slots left`}
                     </strong>
                   </div>

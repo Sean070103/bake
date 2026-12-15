@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isAdminAuthorized } from '@/lib/admin-auth'
 import {
   computeDashboardMetrics,
   createOrder,
@@ -10,6 +11,9 @@ import {
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
+  if (!(await isAdminAuthorized())) {
+    return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 })
+  }
   try {
     const orders = await listOrders()
     const metrics = computeDashboardMetrics(orders)

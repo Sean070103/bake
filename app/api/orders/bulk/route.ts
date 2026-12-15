@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import type { OrderStatus } from '@/lib/bakery'
+import { isAdminAuthorized } from '@/lib/admin-auth'
 import { bulkUpdateOrderStatus } from '@/lib/orders-store'
 
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(request: Request) {
+  if (!(await isAdminAuthorized())) {
+    return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 })
+  }
   try {
     const body = (await request.json()) as {
       ids?: string[]

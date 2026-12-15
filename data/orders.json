@@ -1,1 +1,153 @@
-[]
+[
+  {
+    "id": "SB-1002",
+    "createdAt": "2026-12-15T03:00:29.470Z",
+    "updatedAt": "2026-12-15T03:00:29.470Z",
+    "customerName": "sean",
+    "contact": "09656533513",
+    "email": "",
+    "fulfillmentType": "delivery",
+    "deliveryZone": "pickup",
+    "distanceKm": null,
+    "deliveryAddress": "Banlic - Mamatid Road, Mamatid, Cabuyao, Laguna (Pin: https://maps.google.com/?q=14.23891,121.17124)",
+    "deliveryDate": "2026-12-16",
+    "notes": "",
+    "boxes": [
+      {
+        "id": "BOX-1",
+        "size": 4,
+        "bundleName": "Soft Bakes Bundle",
+        "bundlePrice": 219,
+        "menuTotal": 270,
+        "cookies": [
+          {
+            "name": "Brown Butter Noir",
+            "category": "classic",
+            "unitPrice": 60,
+            "quantity": 1
+          },
+          {
+            "name": "Crimson Kiss",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 1
+          },
+          {
+            "name": "Matcha-Berry Bliss",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 1
+          },
+          {
+            "name": "Campfire Dream",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": "BOX-2",
+        "size": 1,
+        "bundleName": "Snackable Bite Tub",
+        "bundlePrice": 161,
+        "menuTotal": 161,
+        "cookies": [
+          {
+            "name": "Shrek’s Bites (16 matcha bar-bites) + Christmas Tag",
+            "category": "premium",
+            "unitPrice": 161,
+            "quantity": 1
+          }
+        ]
+      }
+    ],
+    "subtotal": 380,
+    "deliveryFee": 0,
+    "totalAmount": 380,
+    "paymentMethod": "gcash",
+    "paymentStatus": "pending_verification",
+    "amountPaid": 0,
+    "paymentReference": "",
+    "paymentReceiptUrl": "/api/receipts/receipt-1797303592495-bd7e13c3.jpg",
+    "paidAt": null,
+    "orderStatus": "new",
+    "paymentEvents": [
+      {
+        "id": "evt-1797303629471-q2p64",
+        "createdAt": "2026-12-15T03:00:29.470Z",
+        "previousStatus": null,
+        "newStatus": "pending_verification",
+        "amount": 0,
+        "paymentMethod": "gcash",
+        "reference": "",
+        "note": "Order created with receipt uploaded"
+      }
+    ]
+  },
+  {
+    "id": "SB-1001",
+    "createdAt": "2026-12-15T02:01:11.992Z",
+    "updatedAt": "2026-12-15T02:29:54.827Z",
+    "customerName": "Sean",
+    "contact": "09636533613",
+    "email": "",
+    "fulfillmentType": "delivery",
+    "deliveryZone": "pickup",
+    "distanceKm": null,
+    "deliveryAddress": "Maharlika Highway, San Rafael, San Pablo, Laguna (Pin: https://maps.google.com/?q=14.07072,121.30369)",
+    "deliveryDate": "2026-12-16",
+    "notes": "",
+    "boxes": [
+      {
+        "id": "BOX-1",
+        "size": 6,
+        "bundleName": "Premium Assorted",
+        "bundlePrice": 349,
+        "menuTotal": 420,
+        "cookies": [
+          {
+            "name": "Crimson Kiss",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 2
+          },
+          {
+            "name": "Campfire Dream",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 2
+          },
+          {
+            "name": "Matcha-Berry Bliss",
+            "category": "premium",
+            "unitPrice": 70,
+            "quantity": 2
+          }
+        ]
+      }
+    ],
+    "subtotal": 349,
+    "deliveryFee": 0,
+    "totalAmount": 349,
+    "paymentMethod": "cash",
+    "paymentStatus": "unpaid",
+    "amountPaid": 0,
+    "paymentReference": "",
+    "paymentReceiptUrl": "",
+    "paidAt": null,
+    "orderStatus": "new",
+    "paymentEvents": [
+      {
+        "id": "evt-1797300072003-bse06",
+        "createdAt": "2026-12-15T02:01:11.992Z",
+        "previousStatus": null,
+        "newStatus": "unpaid",
+        "amount": 0,
+        "paymentMethod": "cash",
+        "reference": "",
+        "note": "Order created"
+      }
+    ]
+  }
+]

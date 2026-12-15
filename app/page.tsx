@@ -1,22 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { ArrowDown, ArrowRight, ArrowUpRight, Menu as MenuIcon, Plus, X } from 'lucide-react'
 import { BoxBuilder } from '@/components/box-builder'
+import { EditorialCarousel } from '@/components/editorial-carousel'
 import { OrderTracker } from '@/components/order-tracker'
-import { type BoxSize, type BundleTier, PRODUCTS } from '@/lib/bakery'
-
-const gallery = [
-  { src: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-wJMJ34eT1U6XM6aJZ9qHfPk7u7HDGZ.png', alt: 'Fresh matcha bar bites with white chocolate chips', className: 'gallery-tall' },
-  { src: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-VbVJpV9B5Zh7zt6zZJCg9DgGJtIa7J.png', alt: 'A scoop of freshly prepared chocolate chip cookie dough', className: '' },
-  { src: 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-uIDx8b4TX9seozLCmsTP5T0g2Kl6xt.png', alt: 'Rich classic chocolate brownie bites', className: '' },
-]
+import { BITE_TREATS, type BoxSize, type CookieBundleTier, PRODUCTS } from '@/lib/bakery'
 
 export default function Page() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [presetRequest, setPresetRequest] = useState<{
-    tier: BundleTier
+    tier: CookieBundleTier
     size: BoxSize
     nonce: number
   } | null>(null)
@@ -24,15 +18,24 @@ export default function Page() {
     name: string
     nonce: number
   } | null>(null)
+  const [addBiteRequest, setAddBiteRequest] = useState<{
+    id: string
+    nonce: number
+  } | null>(null)
   const closeMenu = () => setMenuOpen(false)
 
-  function selectBundlePreset(tier: BundleTier, size: BoxSize) {
+  function selectBundlePreset(tier: CookieBundleTier, size: BoxSize) {
     setPresetRequest({ tier, size, nonce: Date.now() })
     document.getElementById('box-builder')?.scrollIntoView({ behavior: 'smooth' })
   }
 
   function addCookieFromMenu(name: string) {
     setAddCookieRequest({ name, nonce: Date.now() })
+    document.getElementById('box-builder')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  function addBiteFromMenu(id: string) {
+    setAddBiteRequest({ id, nonce: Date.now() })
     document.getElementById('box-builder')?.scrollIntoView({ behavior: 'smooth' })
   }
 
@@ -47,10 +50,13 @@ export default function Page() {
           {menuOpen ? <X /> : <MenuIcon />}
         </button>
         <nav className={menuOpen ? 'main-nav is-open' : 'main-nav'} aria-label="Main navigation">
-          <a href="#treats" onClick={closeMenu}>The treats</a>
-          <a href="#bundles" onClick={closeMenu}>Cookie bundles</a>
-          <a href="#track-order" onClick={closeMenu}>Track order</a>
-          <Link href="/admin" onClick={closeMenu}>Admin</Link>
+          <div className="nav-links-group">
+            <a href="#treats" onClick={closeMenu}>The treats</a>
+            <a href="#bundles" onClick={closeMenu}>Bundles</a>
+            <a href="#box-builder" onClick={closeMenu}>Build a box</a>
+            <a href="#kitchen" onClick={closeMenu}>Gazette</a>
+            <a href="#track-order" onClick={closeMenu}>Track order</a>
+          </div>
           <a className="nav-order" href="#box-builder" onClick={closeMenu}>Let&apos;s order <ArrowUpRight aria-hidden="true" /></a>
         </nav>
       </header>
@@ -105,7 +111,47 @@ export default function Page() {
             </article>
           ))}
         </div>
-        <p className="menu-footnote">50 grams each · Made fresh to order · Click any cookie to add it straight to your box</p>
+
+        <div className="bites-submenu">
+          <div className="bites-submenu-head">
+            <div>
+              <h3>Snackable Bite Cups</h3>
+              <p>Rich, shareable brownie &amp; matcha bite tubs — baked fresh in 16-bite tubs.</p>
+            </div>
+            <span className="bites-xmas-pill">
+              Christmas gift tubs available! Add a Christmas tag for only ₱2.00
+            </span>
+          </div>
+          <div className="product-grid bites-grid">
+            {BITE_TREATS.map((bite, index) => (
+              <article className="product-card bite-card" key={bite.id}>
+                <a
+                  href="#box-builder"
+                  className="product-image-link"
+                  aria-label={`Add ${bite.name} tub to your order`}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    addBiteFromMenu(bite.id)
+                  }}
+                >
+                  <div className="product-image">
+                    <img src={bite.image} alt={bite.alt} loading="lazy" />
+                    <span className="product-index">0{PRODUCTS.length + index + 1}</span>
+                    <span className="product-arrow"><Plus aria-hidden="true" /></span>
+                  </div>
+                </a>
+                <div className="product-meta">
+                  <span>{bite.label} · {bite.countLabel}</span>
+                  <span>{bite.priceLabel}</span>
+                </div>
+                <h3>{bite.name}</h3>
+                <p>{bite.note}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        <p className="menu-footnote">Cookies (50g each) available solo or in bundles of 4 &amp; 6 · Snackable Bite tubs in 16 bites · Click any treat to add it to your order</p>
       </section>
 
       <section className="bundle-section section-pad" id="bundles">
@@ -145,14 +191,29 @@ export default function Page() {
           </div>
           <a href="#box-builder" className="button button-dark">Build a box <ArrowRight aria-hidden="true" /></a>
         </div>
-        <BoxBuilder products={PRODUCTS} presetRequest={presetRequest} addCookieRequest={addCookieRequest} />
+        <BoxBuilder
+          products={PRODUCTS}
+          bites={BITE_TREATS}
+          presetRequest={presetRequest}
+          addCookieRequest={addCookieRequest}
+          addBiteRequest={addBiteRequest}
+        />
       </section>
 
       <section className="promise section-pad"><div className="section-kicker"><span>04</span> The Soft Bakes promise</div><h2>Little details.<br /><em>Lots of heart.</em></h2><div className="promise-grid"><article><span>01</span><h3>Made with love</h3><p>Every treat is handcrafted with care, right down to the last chocolate chip.</p></article><article><span>02</span><h3>Good ingredients</h3><p>Thoughtfully chosen ingredients make the simple things taste special.</p></article><article><span>03</span><h3>Freshly prepared</h3><p>Baked in small batches so your goodies arrive at their very best.</p></article><article><span>04</span><h3>Made to be shared</h3><p>For slow afternoons, celebrations, and the people you love most.</p></article></div></section>
 
       <section className="kind-words section-pad"><div className="section-kicker"><span>05</span> Notes from our table</div><div className="kind-words-content"><span className="quote-mark" aria-hidden="true">“</span><div><p>Good bakes are even better when they&apos;re shared.</p><span className="kind-words-note">We&apos;re saving a little space here for your kind words.</span></div><a href="#contact" className="text-link">Send us a note <ArrowRight aria-hidden="true" /></a></div></section>
 
-      <section className="gallery-section section-pad"><div className="gallery-heading"><div className="section-kicker"><span>06</span> A peek inside the kitchen</div><h2>Good things are <em>happening.</em></h2></div><div className="gallery-grid">{gallery.map((item, i) => <div className={`gallery-item ${item.className}`} key={item.src}><img src={item.src} alt={item.alt} loading="lazy" /><span>SOFT BAKES · 0{i + 1}</span></div>)}</div><a href="#contact" className="text-link gallery-link">Follow along for the next batch <ArrowUpRight aria-hidden="true" /></a></section>
+      <section className="gallery-section section-pad" id="kitchen">
+        <div className="gallery-heading">
+          <div className="section-kicker"><span>06</span> A peek inside the kitchen</div>
+          <h2>Good things are <em>happening.</em></h2>
+        </div>
+
+        <EditorialCarousel />
+
+        <a href="#contact" className="text-link gallery-link">Follow along for the next batch <ArrowUpRight aria-hidden="true" /></a>
+      </section>
 
       <section className="order-section section-pad" id="contact">
         <div className="order-inner">
@@ -168,7 +229,7 @@ export default function Page() {
         <div className="order-aside"><img src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-SpvPjSdecHGRFS8AcHRlXVRrmS1B3l.png" alt="Soft Bakes menu featuring classic, premium, and mixed cookie bundles" loading="lazy" /><span className="handwritten">A little something, just because.</span></div>
       </section>
 
-      <footer className="site-footer"><div className="footer-main"><a href="#home" className="wordmark footer-wordmark"><span>Soft Bakes</span><small>BY SIESTINE</small></a><p>Handcrafted sweet treats &amp; baked goodies.<br />Made with love, always.</p><div className="footer-links"><a href="#treats">The treats</a><a href="#story">Our story</a><a href="#bundles">Cookie bundles</a><a href="#track-order">Track order</a><Link href="/admin">Admin dashboard</Link></div><div className="social-links"><a className="social-link" href="https://www.instagram.com/softbakes.co/" target="_blank" rel="noreferrer">Instagram <ArrowUpRight aria-hidden="true" /></a><a className="social-link" href="https://www.tiktok.com/@softbakes.co" target="_blank" rel="noreferrer">TikTok <ArrowUpRight aria-hidden="true" /></a><a className="social-link" href="mailto:softbakesbysiestine@gmail.com">Email <ArrowUpRight aria-hidden="true" /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Soft Bakes by Siestine</span><span>BAKED WITH LOVE, ALWAYS</span><a href="tel:+639217716116">+63 921 771 6116</a></div></footer>
+      <footer className="site-footer"><div className="footer-main"><a href="#home" className="wordmark footer-wordmark"><span>Soft Bakes</span><small>BY SIESTINE</small></a><p>Handcrafted sweet treats &amp; baked goodies.<br />Made with love, always.</p><div className="footer-links"><a href="#treats">The treats</a><a href="#story">Our story</a><a href="#bundles">Cookie bundles</a><a href="#kitchen">The gazette</a><a href="#track-order">Track order</a></div><div className="social-links"><a className="social-link" href="https://www.instagram.com/softbakes.co/" target="_blank" rel="noreferrer">Instagram <ArrowUpRight aria-hidden="true" /></a><a className="social-link" href="https://www.tiktok.com/@softbakes.co" target="_blank" rel="noreferrer">TikTok <ArrowUpRight aria-hidden="true" /></a><a className="social-link" href="mailto:softbakesbysiestine@gmail.com">Email <ArrowUpRight aria-hidden="true" /></a></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} Soft Bakes by Siestine</span><span>BAKED WITH LOVE, ALWAYS</span><a href="tel:+639217716116">+63 921 771 6116</a></div></footer>
     </main>
   )
 }
