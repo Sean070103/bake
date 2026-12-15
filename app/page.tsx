@@ -1,13 +1,25 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Menu as MenuIcon, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, Menu as MenuIcon, Plus, ShoppingBag, X } from 'lucide-react'
 import { BoxBuilder } from '@/components/box-builder'
+import { CartProvider, useCart } from '@/components/cart-context'
+import { CartDrawer } from '@/components/cart-drawer'
 import { EditorialCarousel } from '@/components/editorial-carousel'
 import { OrderTracker } from '@/components/order-tracker'
 import { BITE_TREATS, type BoxSize, type CookieBundleTier, PRODUCTS } from '@/lib/bakery'
 
 export default function Page() {
+  return (
+    <CartProvider>
+      <Storefront />
+      <CartDrawer />
+    </CartProvider>
+  )
+}
+
+function Storefront() {
+  const { totalItemsCount, setCartOpen, addSoloCookieToCart, addBiteTub } = useCart()
   const [menuOpen, setMenuOpen] = useState(false)
   const [presetRequest, setPresetRequest] = useState<{
     tier: CookieBundleTier
@@ -35,8 +47,7 @@ export default function Page() {
   }
 
   function addBiteFromMenu(id: string) {
-    setAddBiteRequest({ id, nonce: Date.now() })
-    document.getElementById('box-builder')?.scrollIntoView({ behavior: 'smooth' })
+    addBiteTub(id, false, 1)
   }
 
   return (
@@ -46,9 +57,24 @@ export default function Page() {
         <a href="#home" className="wordmark" aria-label="Soft Bakes by Siestine home">
           <span>Soft Bakes</span><small>BY SIESTINE</small>
         </a>
-        <button className="menu-toggle" type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-          {menuOpen ? <X /> : <MenuIcon />}
-        </button>
+        <div className="mobile-header-actions">
+          <button
+            type="button"
+            className="nav-cart-btn is-mobile"
+            aria-label={`Open cart (${totalItemsCount} items)`}
+            onClick={() => {
+              closeMenu()
+              setCartOpen(true)
+            }}
+          >
+            <ShoppingBag aria-hidden="true" />
+            <span>Cart</span>
+            {totalItemsCount > 0 && <span className="nav-cart-count">{totalItemsCount}</span>}
+          </button>
+          <button className="menu-toggle" type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+            {menuOpen ? <X /> : <MenuIcon />}
+          </button>
+        </div>
         <nav className={menuOpen ? 'main-nav is-open' : 'main-nav'} aria-label="Main navigation">
           <div className="nav-links-group">
             <a href="#treats" onClick={closeMenu}>The treats</a>
@@ -57,7 +83,22 @@ export default function Page() {
             <a href="#kitchen" onClick={closeMenu}>Gazette</a>
             <a href="#track-order" onClick={closeMenu}>Track order</a>
           </div>
-          <a className="nav-order" href="#box-builder" onClick={closeMenu}>Let&apos;s order <ArrowUpRight aria-hidden="true" /></a>
+          <div className="nav-actions-group">
+            <button
+              type="button"
+              className="nav-cart-btn"
+              aria-label={`Open cart (${totalItemsCount} items)`}
+              onClick={() => {
+                closeMenu()
+                setCartOpen(true)
+              }}
+            >
+              <ShoppingBag aria-hidden="true" />
+              <span>Cart</span>
+              {totalItemsCount > 0 && <span className="nav-cart-count">{totalItemsCount}</span>}
+            </button>
+            <a className="nav-order" href="#box-builder" onClick={closeMenu}>Let&apos;s order <ArrowUpRight aria-hidden="true" /></a>
+          </div>
         </nav>
       </header>
 
@@ -108,6 +149,22 @@ export default function Page() {
               </a>
               <div className="product-meta"><span>{product.label}</span><span>{product.priceLabel} / pc</span></div>
               <h3>{product.name}</h3><p>{product.note}</p>
+              <div className="product-card-actions">
+                <button
+                  type="button"
+                  className="product-action-btn is-primary"
+                  onClick={() => addSoloCookieToCart(product.name)}
+                >
+                  <Plus aria-hidden="true" /> Add to cart
+                </button>
+                <button
+                  type="button"
+                  className="product-action-btn"
+                  onClick={() => addCookieFromMenu(product.name)}
+                >
+                  Add to box
+                </button>
+              </div>
             </article>
           ))}
         </div>
@@ -125,27 +182,33 @@ export default function Page() {
           <div className="product-grid bites-grid">
             {BITE_TREATS.map((bite, index) => (
               <article className="product-card bite-card" key={bite.id}>
-                <a
-                  href="#box-builder"
+                <button
+                  type="button"
                   className="product-image-link"
-                  aria-label={`Add ${bite.name} tub to your order`}
-                  onClick={(e) => {
-                    e.preventDefault()
-                    addBiteFromMenu(bite.id)
-                  }}
+                  aria-label={`Add ${bite.name} tub to cart`}
+                  onClick={() => addBiteFromMenu(bite.id)}
                 >
                   <div className="product-image">
                     <img src={bite.image} alt={bite.alt} loading="lazy" />
                     <span className="product-index">0{PRODUCTS.length + index + 1}</span>
                     <span className="product-arrow"><Plus aria-hidden="true" /></span>
                   </div>
-                </a>
+                </button>
                 <div className="product-meta">
                   <span>{bite.label} · {bite.countLabel}</span>
                   <span>{bite.priceLabel}</span>
                 </div>
                 <h3>{bite.name}</h3>
                 <p>{bite.note}</p>
+                <div className="product-card-actions">
+                  <button
+                    type="button"
+                    className="product-action-btn is-primary"
+                    onClick={() => addBiteTub(bite.id, false, 1)}
+                  >
+                    <Plus aria-hidden="true" /> Add tub to cart
+                  </button>
+                </div>
               </article>
             ))}
           </div>

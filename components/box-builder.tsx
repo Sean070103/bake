@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import type { PinnedLocation } from '@/components/location-map-picker'
+import { type BagBox, useCart } from '@/components/cart-context'
 import {
   type BiteTreat,
   type BoxSize,
@@ -37,7 +38,6 @@ import {
   QUICK_HINT_COORDS,
   STORE_ORIGIN,
   evaluateBox,
-  findBiteTreat,
   formatBoxLabel,
   formatPeso,
   getPresetSlots,
@@ -48,20 +48,6 @@ const LocationMapPicker = dynamic(() => import('@/components/location-map-picker
   ssr: false,
   loading: () => <div className="sb-map-loading">Loading interactive map...</div>,
 })
-
-type BagBox = {
-  id: string
-  size: BoxSize
-  selectedNames: string[]
-  quantity: number
-}
-
-type TubBagItem = {
-  id: string
-  biteId: string
-  christmasTag: boolean
-  quantity: number
-}
 
 type BoxBuilderProps = {
   products: CookieProduct[]
@@ -88,14 +74,30 @@ export function BoxBuilder({
   addCookieRequest,
   addBiteRequest,
 }: BoxBuilderProps) {
+  const {
+    bag,
+    bagEvaluations,
+    tubEvaluations,
+    totalItemsCount,
+    cartSubtotal,
+    checkoutOpen,
+    setCheckoutOpen,
+    setCartOpen,
+    addCookieBox,
+    updateBagBoxQty,
+    removeBagBox,
+    addBiteTub,
+    updateTubQty,
+    toggleTubChristmasTag,
+    removeTubFromOrder,
+    clearCart,
+  } = useCart()
+
   const [boxSize, setBoxSize] = useState<BoxSize>(4)
   const [selectedNames, setSelectedNames] = useState<string[]>([])
   const [isPacked, setIsPacked] = useState(false)
   const [currentBoxQty, setCurrentBoxQty] = useState(1)
-  const [bag, setBag] = useState<BagBox[]>([])
-  const [tubBag, setTubBag] = useState<TubBagItem[]>([])
   const [christmasTagForNextTub, setChristmasTagForNextTub] = useState(false)
-  const [showCheckout, setShowCheckout] = useState(false)
 
   // Checkout form state
   const [customerName, setCustomerName] = useState('')
@@ -116,12 +118,6 @@ export function BoxBuilder({
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [qrModalOpen, setQrModalOpen] = useState(false)
-  const confirmationRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!confirmedOrder) return
-    confirmationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [confirmedOrder])
 
   useEffect(() => {
     if (!presetRequest) return
@@ -156,25 +152,7 @@ export function BoxBuilder({
   useEffect(() => {
     if (!addBiteRequest) return
     setConfirmedOrder(null)
-    setTubBag((current) => {
-      const existing = current.find(
-        (t) => t.biteId === addBiteRequest.id && t.christmasTag === christmasTagForNextTub,
-      )
-      if (existing) {
-        return current.map((t) =>
-          t.id === existing.id ? { ...t, quantity: Math.min(20, t.quantity + 1) } : t,
-        )
-      }
-      return [
-        ...current,
-        {
-          id: `tub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          biteId: addBiteRequest.id,
-          christmasTag: christmasTagForNextTub,
-          quantity: 1,
-        },
-      ]
-    })
+    addBiteTub(addBiteRequest.id, christmasTagForNextTub, 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addBiteRequest])
 
@@ -233,119 +211,33 @@ export function BoxBuilder({
 
   function handlePackBox() {
     if (!evaluation.isComplete) return
-    setIsPacked(true)
-    setShowCheckout(true)
+    setConfirmedOrder(null)
+    addCookieBox(boxSize, selectedNames, currentBoxQty)
+    setSelectedNames([])
+    setCurrentBoxQty(1)
+    setIsPacked(false)
+    setCheckoutOpen(true)
   }
 
   function addCurrentBoxToBagAndReset() {
     if (!evaluation.isComplete) return
-    const newEntry: BagBox = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      size: boxSize,
-      selectedNames: [...selectedNames],
-      quantity: currentBoxQty,
-    }
-    setBag((current) => [...current, newEntry])
+    setConfirmedOrder(null)
+    addCookieBox(boxSize, selectedNames, currentBoxQty)
     setSelectedNames([])
     setCurrentBoxQty(1)
     setIsPacked(false)
   }
 
-  function updateBagBoxQty(id: string, delta: number) {
-    setBag((current) =>
-      current.flatMap((box) => {
-        if (box.id !== id) return [box]
-        const nextQty = box.quantity + delta
-        return nextQty <= 0 ? [] : [{ ...box, quantity: Math.min(20, nextQty) }]
-      }),
-    )
-  }
-
-  function removeBagBox(id: string) {
-    setBag((current) => current.filter((box) => box.id !== id))
-  }
-
   function addTubToOrder(biteId: string) {
     setConfirmedOrder(null)
-    setTubBag((current) => {
-      const existing = current.find(
-        (t) => t.biteId === biteId && t.christmasTag === christmasTagForNextTub,
-      )
-      if (existing) {
-        return current.map((t) =>
-          t.id === existing.id ? { ...t, quantity: Math.min(20, t.quantity + 1) } : t,
-        )
-      }
-      return [
-        ...current,
-        {
-          id: `tub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          biteId,
-          christmasTag: christmasTagForNextTub,
-          quantity: 1,
-        },
-      ]
-    })
+    addBiteTub(biteId, christmasTagForNextTub, 1)
   }
 
-  function updateTubQty(id: string, delta: number) {
-    setTubBag((current) =>
-      current.flatMap((tub) => {
-        if (tub.id !== id) return [tub]
-        const nextQty = tub.quantity + delta
-        return nextQty <= 0 ? [] : [{ ...tub, quantity: Math.min(20, nextQty) }]
-      }),
-    )
-  }
-
-  function toggleTubChristmasTag(id: string) {
-    setTubBag((current) =>
-      current.map((tub) => (tub.id === id ? { ...tub, christmasTag: !tub.christmasTag } : tub)),
-    )
-  }
-
-  function removeTubFromOrder(id: string) {
-    setTubBag((current) => current.filter((tub) => tub.id !== id))
-  }
-
-  const orderBoxesForCheckout: BagBox[] = [
-    ...bag,
-    ...(evaluation.isComplete && (isPacked || tubBag.length > 0 || bag.length > 0)
-      ? [{ id: 'current-box', size: boxSize, selectedNames, quantity: currentBoxQty }]
-      : []),
-  ]
-
-  const tubEvaluations = tubBag
-    .map((entry) => {
-      const bite = findBiteTreat(entry.biteId)
-      if (!bite) return null
-      const unitTotal = bite.unitPrice + (entry.christmasTag ? CHRISTMAS_TAG_PRICE : 0)
-      return {
-        ...entry,
-        bite,
-        unitTotal,
-        lineTotal: unitTotal * entry.quantity,
-      }
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-
-  const totalBoxCount =
-    orderBoxesForCheckout.reduce((sum, item) => sum + item.quantity, 0) +
-    tubEvaluations.reduce((sum, item) => sum + item.quantity, 0)
-
+  const orderBoxesForCheckout: BagBox[] = bag
+  const totalBoxCount = totalItemsCount
   const hasCheckoutItems = orderBoxesForCheckout.length > 0 || tubEvaluations.length > 0
 
-  const bagEvaluations = orderBoxesForCheckout.map((b) => ({
-    ...b,
-    eval: evaluateBox(b.size, b.selectedNames),
-  }))
-
-  const cookieSubtotal = bagEvaluations.reduce(
-    (sum, item) => sum + (item.eval.bundlePrice ?? item.eval.menuTotal) * item.quantity,
-    0,
-  )
-  const tubSubtotal = tubEvaluations.reduce((sum, item) => sum + item.lineTotal, 0)
-  const orderSubtotal = cookieSubtotal + tubSubtotal
+  const orderSubtotal = cartSubtotal
   const orderTotal = orderSubtotal
 
   async function copyText(text: string, tag: string) {
@@ -449,12 +341,11 @@ export function BoxBuilder({
         throw new Error(data.error || 'Could not submit order.')
       }
       setConfirmedOrder(data.order as Order)
-      setBag([])
-      setTubBag([])
+      clearCart()
       setSelectedNames([])
       setCurrentBoxQty(1)
       setIsPacked(false)
-      setShowCheckout(false)
+      setCheckoutOpen(false)
       setDeliveryAddress('')
       setPinnedLocation(null)
       setPaymentReference('')
@@ -503,18 +394,15 @@ export function BoxBuilder({
           </p>
         </div>
         <div className="builder-head-meta">
-          {(bag.length > 0 || tubEvaluations.length > 0) && (
-            <span className="builder-bag-pill">
+          {totalBoxCount > 0 && (
+            <button
+              type="button"
+              className="builder-bag-pill"
+              onClick={() => setCartOpen(true)}
+            >
               <ShoppingBag aria-hidden="true" />
-              {bag.reduce((sum, b) => sum + b.quantity, 0) +
-                tubEvaluations.reduce((sum, t) => sum + t.quantity, 0)}{' '}
-              {bag.reduce((sum, b) => sum + b.quantity, 0) +
-                tubEvaluations.reduce((sum, t) => sum + t.quantity, 0) ===
-              1
-                ? 'item'
-                : 'items'}{' '}
-              in order
-            </span>
+              {totalBoxCount} {totalBoxCount === 1 ? 'item' : 'items'} in cart
+            </button>
           )}
           <span className="builder-count" aria-live="polite">
             {evaluation.filledCount} / {boxSize} cookies picked
@@ -524,12 +412,19 @@ export function BoxBuilder({
 
       {confirmedOrder && (
         <div
-          key={confirmedOrder.id}
-          ref={confirmationRef}
-          className="order-confirmation is-animated"
-          role="status"
-          aria-live="polite"
+          className="sb-confirm-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Order confirmed"
+          onClick={() => setConfirmedOrder(null)}
         >
+          <div
+            key={confirmedOrder.id}
+            className="order-confirmation is-animated sb-confirm-modal"
+            role="status"
+            aria-live="polite"
+            onClick={(e) => e.stopPropagation()}
+          >
           <div className="order-confirmation-head">
             <div className="order-confirmation-title">
               <div className="conf-check-wrap" aria-hidden="true">
@@ -565,9 +460,20 @@ export function BoxBuilder({
               <button
                 type="button"
                 className="button button-dark"
+                onClick={() => {
+                  setConfirmedOrder(null)
+                  document.getElementById('track-order')?.scrollIntoView({ behavior: 'smooth' })
+                }}
+              >
+                Track order
+              </button>
+              <button
+                type="button"
+                className="inspector-close"
+                aria-label="Close confirmation"
                 onClick={() => setConfirmedOrder(null)}
               >
-                Build another box
+                <X aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -667,6 +573,7 @@ export function BoxBuilder({
                   </div>
                 )}
             </div>
+          </div>
           </div>
         </div>
       )}
@@ -857,7 +764,7 @@ export function BoxBuilder({
                 onClick={addCurrentBoxToBagAndReset}
               >
                 <Plus aria-hidden="true" />{' '}
-                {boxSize === 1 ? 'Add solo & pick another' : 'Add box & build another'}
+                {boxSize === 1 ? 'Add solo to cart' : 'Add box to cart'}
               </button>
             )}
           </div>
@@ -1019,18 +926,24 @@ export function BoxBuilder({
             <div className="builder-bag-list">
               <div className="builder-bag-heading">
                 <strong>
-                  Added items (
-                  {bag.reduce((s, b) => s + b.quantity, 0) +
-                    tubEvaluations.reduce((s, t) => s + t.quantity, 0)}
-                  )
+                  In your cart ({totalBoxCount})
                 </strong>
-                <button
-                  type="button"
-                  className="bag-checkout-toggle"
-                  onClick={() => setShowCheckout(true)}
-                >
-                  Open checkout
-                </button>
+                <div className="builder-bag-heading-actions">
+                  <button
+                    type="button"
+                    className="bag-checkout-toggle"
+                    onClick={() => setCartOpen(true)}
+                  >
+                    View Cart
+                  </button>
+                  <button
+                    type="button"
+                    className="bag-checkout-toggle"
+                    onClick={() => setCheckoutOpen(true)}
+                  >
+                    Open checkout
+                  </button>
+                </div>
               </div>
               {bag.map((entry, idx) => {
                 const ev = evaluateBox(entry.size, entry.selectedNames)
@@ -1130,7 +1043,7 @@ export function BoxBuilder({
               <button
                 type="button"
                 className="button button-dark builder-open-checkout-btn"
-                onClick={() => setShowCheckout(true)}
+                onClick={() => setCheckoutOpen(true)}
               >
                 Checkout &amp; pay · {formatPeso(orderSubtotal)}
                 <ArrowRight aria-hidden="true" />
@@ -1143,13 +1056,13 @@ export function BoxBuilder({
         </aside>
       </div>
 
-      {hasCheckoutItems && showCheckout && (
+      {hasCheckoutItems && checkoutOpen && (
         <div
           className="checkout-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="Complete your order"
-          onClick={() => setShowCheckout(false)}
+          onClick={() => setCheckoutOpen(false)}
         >
           <div className="checkout-modal" onClick={(e) => e.stopPropagation()}>
             <div className="checkout-modal-head">
@@ -1164,7 +1077,7 @@ export function BoxBuilder({
                 <button
                   type="button"
                   className="inspector-close"
-                  onClick={() => setShowCheckout(false)}
+                  onClick={() => setCheckoutOpen(false)}
                   aria-label="Close checkout"
                 >
                   <X aria-hidden="true" />
